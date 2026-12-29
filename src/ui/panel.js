@@ -36,6 +36,8 @@ const ICONS = {
   save: W('M6 6h14v14H6z', '#a5cebb') + L('M4.4 4.6l12-.1 3.2 3.3-.1 11.7-15 .1zM8 4.7l.1 4.5h6.7V4.6M7.8 19.4l.1-5.8h8.3v5.8'),
   download: L('M12 3.6v10.7M7.9 10.5l4.1 4 4.2-4.1M4.2 16.6l.3 3.3h15.2l.2-3.4'),
   open: W('M4 9h17l-2 10H5z', '#f1c98f') + L('M3.5 18.8L3.4 5.7l5.7-.1 1.7 2.3 7.5.1v2.7M3.5 18.8l3-8.2h15l-3 8.2z'),
+  sound: W('M4 9.6l4.2-.3 4.6-4.4.4 14.6-4.9-4.2-4.4-.2z', '#a5cebb') + L('M3.2 9.3l4.5-.1 4.7-4.2-.1 14.3-4.7-4.4-4.3-.1z') + L('M15.4 9.3c1.3 1.6 1.3 3.8 0 5.5M18 6.9c2.6 3 2.6 7.3 0 10.4'),
+  muted: W('M4 9.6l4.2-.3 4.6-4.4.4 14.6-4.9-4.2-4.4-.2z', '#a5cebb') + L('M3.2 9.3l4.5-.1 4.7-4.2-.1 14.3-4.7-4.4-4.3-.1z') + L('M15.6 9.6c1.6 1.6 3.2 3.2 5 4.9M20.5 9.5c-1.7 1.6-3.2 3.3-4.8 5'),
   hide: L('M3 11c2.5 3.2 5.5 4.8 9 4.8s6.5-1.6 9-4.8M6.2 14.2l-1.7 2.5M12 15.9v3M17.8 14.2l1.7 2.5'),
   reset: L('M5.2 5v4.7h4.7M5.5 9.5c1.5-3 4-4.6 7-4.4 4 .2 6.9 3.3 6.7 7.2-.2 4-3.3 6.8-7.2 6.7-3-.1-5.3-1.7-6.4-4.2'),
   chevron: L('M6.5 9.6c1.8 1.8 3.6 3.5 5.5 5.3 1.8-1.9 3.6-3.6 5.5-5.4'),
@@ -222,8 +224,16 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
   const redo = button('redo', () => strings.panel.redo, actions.redo, { keys: `⇧ ${actions.mod} Z` });
   const body = el('div', { class: 'panel-body', id: 'panel-body' });
   const fold = el('button', { type: 'button', class: 'tool fold', 'aria-controls': 'panel-body', html: icon('chevron'), onclick: () => { setOpen(!panel.classList.contains('open')); store.set(OPEN, panel.classList.contains('open')); } });
+  const sound = button('sound', '', actions.toggleSound, { keys: 'M' });
+  function showSound() {
+    const isMuted = ctx.surfSound.isMuted(), label = isMuted ? strings.panel.playSound : strings.panel.muteSound;
+    sound.innerHTML = icon(isMuted ? 'muted' : 'sound');
+    sound.setAttribute('aria-label', label);
+    sound.dataset.tip = label;
+  }
+  localize(showSound);
   const panel = paper(el('section', { class: 'panel', 'aria-label': () => strings.panel.studio },
-    el('header', {}, el('h1', {}, 'Shadeland'), undo, redo, button('hide', () => strings.panel.hideAll, actions.toggleUi, { keys: 'H' }), fold), body));
+    el('header', {}, el('h1', {}, 'Shadeland'), undo, redo, sound, button('hide', () => strings.panel.hideAll, actions.toggleUi, { keys: 'H' }), fold), body));
   function describeFold() {
     const open = panel.classList.contains('open');
     fold.setAttribute('aria-label', open ? strings.panel.closePanel : strings.panel.openPanel);
@@ -435,6 +445,7 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
       describeTool();
       strip.classList.toggle('on', !!t.options);
     },
+    showSound,
     showOption: (key) => optionSliders[key].show(options[key]),
     setHidden(hidden) {
       host.classList.toggle('bare', hidden);

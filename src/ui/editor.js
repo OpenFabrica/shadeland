@@ -712,6 +712,10 @@ export default async function create(ctx) {
     hidden = !hidden;
     panel.setHidden(hidden);
   }
+  function toggleSound() {
+    ctx.surfSound.toggle();
+    panel.showSound();
+  }
   function frameCursor() {
     if (!onSurface(rayAt(pointer.x, pointer.y), hit)) return;
     halt();
@@ -756,6 +760,7 @@ export default async function create(ctx) {
     mod: mac ? '⌘' : 'Ctrl',
     pick,
     toggleUi,
+    toggleSound,
     undo() { retrace(() => ctx.world.undo(), left.undo, left.redo); },
     redo() { retrace(() => ctx.world.redo(), left.redo, left.undo); },
     regenerate(seed) { replace(() => ctx.world.regenerate(seed)); },
@@ -892,6 +897,7 @@ export default async function create(ctx) {
     if (e.repeat || e.altKey) return;
     if (/^Digit\d$/.test(e.code)) pickNumber(+e.code[5]);
     else if (key === 'h') toggleUi();
+    else if (key === 'm') toggleSound();
     else if (key === 'f') frameCursor();
   });
   addEventListener('keyup', (e) => {

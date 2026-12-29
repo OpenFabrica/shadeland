@@ -78,6 +78,8 @@ export default {
     undo: '撤销',
     redo: '重做',
     hideAll: '隐藏全部界面',
+    muteSound: '关闭海浪声',
+    playSound: '打开海浪声',
     showInterface: '显示界面',
     closePanel: '收起画室面板',
     openPanel: '展开画室面板',

@@ -1,4 +1,5 @@
 import { chunk, createTexture, updateTexture } from '../core/gl.js';
+import { smoothstep } from '../core/math.js';
 import { HERO } from '../world/hero.js';
 
 // Axis along the traced beach: run-up there is drawn from the reference instead of from noise.
@@ -11,7 +12,9 @@ const SPAN = 20; // metres of beach covered by the run-up table
 const RUN_RES = 256;
 
 const PAINTED_TIME = 6, PAINTED_PHASE = 0.12, PERIOD = 5.4; // the reference painting shows the rising front of wave 1
-const UP = 0.44, UP_POWER = 2.2;
+const UP = 0.44, HOLD = 0.5, DOWN = 0.86, UP_POWER = 2.2;
+export const WAVE_AGES = { UP, HOLD, DOWN };
+export const CREST_PACE = 2.5;
 const PAIRING = 0.1, SWAY = 0.045; // how far waves come early or late, in periods: in pairs, and drifting
 const STAGGER = 0.06; // how far neighbouring stretches of the traced beach are out of step, in periods
 
@@ -32,6 +35,21 @@ const PAINTED_BEAT = (() => {
   for (let i = 0; i < 40; i++) beat = 1 + PAINTED_PHASE + PAIRING * Math.cos(Math.PI * (beat - 0.22)) + SWAY * Math.cos(2.32 * beat);
   return beat;
 })();
+export function waveDrift(x, z, isTraced) {
+  const rx = x - CENTRE[0], rz = z - CENTRE[1], calm = isTraced ? smoothstep(17, 9.5, Math.hypot(rx, rz)) : 0;
+  return (0.2 * Math.sin(rx * 0.045 + rz * 0.054) + 0.1 * Math.sin(rz * 0.075 - rx * 0.11)) * (1 - calm);
+}
+export function wavePhaseAt(beat, drift) {
+  const own = beat + PAINTED_BEAT - PAINTED_TIME / PERIOD + drift;
+  return own - PAIRING * Math.cos(Math.PI * (own - 0.22)) - SWAY * Math.cos(2.32 * own);
+}
+export function waveStrengthOf(index) {
+  if (index === 0 || index === 1) return 1;
+  let hash = (index * 7.31 * 0.1031) % 1;
+  hash *= hash + 33.33;
+  hash = (hash * (hash + hash)) % 1;
+  return index % 2 ? 0.85 + 0.3 * hash : 0.45 + 0.4 * hash * hash;
+}
 const vec2 = ([x, y]) => `vec2(${x.toFixed(5)}, ${y.toFixed(5)})`;
 
 // Wave timing on the beach. The curve was measured from a film of such a beach:
@@ -40,8 +58,8 @@ const vec2 = ([x, y]) => `vec2(${x.toFixed(5)}, ${y.toFixed(5)})`;
 chunk('swash', /* glsl */ `
 #include <shore>
 #include <noise>
-const float SW_UP = ${UP}, SW_HOLD = .50, SW_DOWN = .86;
-const float CREST_PACE = 2.5; // speed of an incoming crest (m/s)
+const float SW_UP = ${UP}, SW_HOLD = ${HOLD}, SW_DOWN = ${DOWN};
+const float CREST_PACE = ${CREST_PACE}; // speed of an incoming crest (m/s)
 const float SIZE_SEEN = ${BREAKER}; // breaker height at the default settings (m)
 uniform sampler2D uRunTex; // run-up height (m) along the traced beach: r highest reach, g the painted wave; b 1 while that beach exists
 

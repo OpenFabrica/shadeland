@@ -4,11 +4,12 @@
 
 ![A painted tropical island with cliffs, beaches and palms, and the sculpting tools at the left](screenshot.jpg)
 
-A hand-painted tropical island that you can reshape while you look at it. The land, the plants and the moving sea are generated in code and painted by WebGL 2 shaders. There is no framework, no library and no image or model file.
+A hand-painted tropical island that you can reshape while you look at it. The land, the plants and the moving sea are generated in code and painted by WebGL 2 shaders. There is no framework, no library and no image, model or sound file.
 
 - **Sculpt:** raise, lower, push, smooth or flatten the land, lift cliffs, dig ponds. Waves, foam, shadows and plants follow the new shape.
 - **Paint and place:** sand, meadow and bare rock, then stones, sea stacks, palms, trees, bushes, shells and houses. Houses stand on posts, so they also fit slopes and shallow water. Gulls circle over the coast.
 - **Look around:** drag to turn, Shift + right-drag to move, scroll to come closer, double-click to fly to a spot and back.
+- **Listen:** the surf is synthesised from the same waves you see, so it breaks, runs up and drains with them, and grows as you come closer. It starts with your first click; press M to mute it.
 - **Keep it:** undo and redo, save in the browser, download as a file, or grow a new island from a seed.
 - **Read it in your language:** English or Simplified Chinese. The page follows the browser, and you can switch at the bottom of the panel.
 

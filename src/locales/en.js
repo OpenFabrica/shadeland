@@ -78,6 +78,8 @@ export default {
     undo: 'Undo',
     redo: 'Redo',
     hideAll: 'Hide everything',
+    muteSound: 'Mute the waves',
+    playSound: 'Play the sound of the waves',
     showInterface: 'Show the interface',
     closePanel: 'Close the studio panel',
     openPanel: 'Open the studio panel',
