@@ -1,6 +1,6 @@
 # Shadeland
 
-[Open it in your browser](https://xikhar.github.io/shadeland/)
+[Open it in your browser](https://openfabrica.github.io/shadeland/)
 
 ![A painted tropical island with cliffs, beaches and palms, and the sculpting tools at the left](screenshot.jpg)
 
