@@ -17,6 +17,10 @@
     <canvas id="view"></canvas>
     <div id="ui"></div>
     <div id="veil" role="status">Painting the island…</div>
+    <script type="module">
+      import { strings } from './src/core/locale.js';
+      document.getElementById('veil').textContent = strings.veil.painting;
+    </script>
     <script type="module" src="src/main.js"></script>
   </body>
 </html>

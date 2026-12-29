@@ -1,42 +1,42 @@
 import { VIEWS } from '../core/camera.js';
 import { drawFullscreen, FULLSCREEN_VS, Mesh, setState, Target } from '../core/gl.js';
 import { landmarkViews } from '../core/landmarks.js';
+import { onLanguageChange, strings } from '../core/locale.js';
 import { add, clamp, dot, lerp, rad, scale, smoothstep, sub, TAU } from '../core/math.js';
 import { createPanel } from './panel.js';
 
 const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
 const SCULPT = ['size', 'strength'], SCATTER = ['size', 'density'];
-const SMOOTH = 'Shift smooths', EACH = 'Press for one, drag for many';
 
-// `does` explains the tool, `shift` what the Shift key changes.
 // `glyph` is the little pen mark at the brush centre: line segments in px, y up, drawn in `mark` colour.
 const TOOLS = {
-  look: { label: 'Look', key: 'Esc', does: 'Drag turns, scroll zooms, double-click goes close, Shift and right-drag moves' },
-  raise: { group: 'sculpt', label: 'Raise', key: '1', options: SCULPT, does: 'Hold to pull up land', shift: 'Shift lowers', glyph: [0, 13, 0, 36, -7, 28, 0, 36, 7, 28, 0, 36] },
-  lower: { group: 'sculpt', label: 'Lower', key: '2', options: SCULPT, does: 'Hold to dig down', shift: 'Shift raises', glyph: [0, 13, 0, 36, -7, 21, 0, 13, 7, 21, 0, 13] },
-  push: { group: 'sculpt', label: 'Push', key: '3', options: SCULPT, does: 'Drag to move the land', shift: SMOOTH, glyph: [14, 0, 36, 0, 28, 7, 36, 0, 28, -7, 36, 0] },
-  smooth: { group: 'sculpt', label: 'Smooth', key: '4', options: SCULPT, does: 'Rub to soften bumps', glyph: [-14, 18, -5, 24, -5, 24, 5, 18, 5, 18, 14, 24] },
-  flatten: { group: 'sculpt', label: 'Flatten', key: '5', options: SCULPT, does: 'Levels to where you start', shift: SMOOTH, glyph: [-14, 13, 14, 13, 0, 36, 0, 20, -6, 26, 0, 20, 6, 26, 0, 20] },
-  cliff: { group: 'sculpt', label: 'Cliff', key: '6', options: ['size', 'strength', 'cliff'], does: 'Lifts a steep plateau', shift: SMOOTH, glyph: [-13, 15, 0, 15, 0, 15, 1, 32, 1, 32, 14, 32] },
-  noise: { group: 'sculpt', label: 'Roughen', key: '7', options: SCULPT, does: 'Adds bumps and hollows', shift: SMOOTH, glyph: [-14, 17, -7, 29, -7, 29, 0, 17, 0, 17, 7, 31, 7, 31, 14, 18] },
-  'paint-sand': { group: 'paint', label: 'Sand', key: '8', options: SCULPT, does: 'Turns the ground to sand', tint: [0.95, 0.79, 0.56] },
-  'paint-grass': { group: 'paint', label: 'Grass', key: '8', options: SCULPT, does: 'Turns the ground to meadow', tint: [0.66, 0.77, 0.42] },
-  'paint-rock': { group: 'paint', label: 'Bare rock', key: '8', options: SCULPT, does: 'Turns the ground to rock', tint: [0.79, 0.66, 0.55] },
-  'paint-auto': { group: 'paint', label: 'Natural', key: '8', options: SCULPT, does: 'Lets nature decide again', tint: [0.65, 0.8, 0.73] },
+  look: { key: 'Esc' },
+  raise: { group: 'sculpt', key: '1', options: SCULPT, glyph: [0, 13, 0, 36, -7, 28, 0, 36, 7, 28, 0, 36] },
+  lower: { group: 'sculpt', key: '2', options: SCULPT, glyph: [0, 13, 0, 36, -7, 21, 0, 13, 7, 21, 0, 13] },
+  push: { group: 'sculpt', key: '3', options: SCULPT, glyph: [14, 0, 36, 0, 28, 7, 36, 0, 28, -7, 36, 0] },
+  smooth: { group: 'sculpt', key: '4', options: SCULPT, glyph: [-14, 18, -5, 24, -5, 24, 5, 18, 5, 18, 14, 24] },
+  flatten: { group: 'sculpt', key: '5', options: SCULPT, glyph: [-14, 13, 14, 13, 0, 36, 0, 20, -6, 26, 0, 20, 6, 26, 0, 20] },
+  cliff: { group: 'sculpt', key: '6', options: ['size', 'strength', 'cliff'], glyph: [-13, 15, 0, 15, 0, 15, 1, 32, 1, 32, 14, 32] },
+  noise: { group: 'sculpt', key: '7', options: SCULPT, glyph: [-14, 17, -7, 29, -7, 29, 0, 17, 0, 17, 7, 31, 7, 31, 14, 18] },
+  'paint-sand': { group: 'paint', key: '8', options: SCULPT, tint: [0.95, 0.79, 0.56] },
+  'paint-grass': { group: 'paint', key: '8', options: SCULPT, tint: [0.66, 0.77, 0.42] },
+  'paint-rock': { group: 'paint', key: '8', options: SCULPT, tint: [0.79, 0.66, 0.55] },
+  'paint-auto': { group: 'paint', key: '8', options: SCULPT, tint: [0.65, 0.8, 0.73] },
   // `foot` is the radius of ground an item keeps for itself, as a share of its scale; `dry` ones need land.
   // `body` is how far it reaches around its foot and how high, in the same way; palms lean, so they reach far.
-  rock: { group: 'place', label: 'Rock', key: '9', options: SCATTER, does: EACH, scale: [0.4, 5], foot: 0.5, body: [0.6, 0.8] },
-  stack: { group: 'place', label: 'Sea stack', key: '9', options: SCATTER, does: EACH, scale: [3.8, 12], foot: 0.4, body: [0.5, 1.1] },
-  palm: { group: 'place', label: 'Palm', key: '9', options: SCATTER, does: EACH, scale: [5, 11], foot: 0.2, dry: true, body: [0.8, 1.2] },
-  tree: { group: 'place', label: 'Tree', key: '9', options: SCATTER, does: EACH, scale: [3.5, 8.5], foot: 0.32, dry: true, body: [0.65, 1.2] },
-  bush: { group: 'place', label: 'Bush', key: '9', options: SCATTER, does: EACH, scale: [0.8, 3.2], foot: 0.5, dry: true, body: [0.7, 1] },
-  plant: { group: 'place', label: 'Plant', key: '9', options: SCATTER, does: EACH, scale: [0.6, 1.5], foot: 0.4, dry: true, body: [0.8, 1.1] },
-  shell: { group: 'place', label: 'Shell', key: '9', options: SCATTER, does: EACH, scale: [0.12, 0.34], foot: 0.7 },
-  erase: { group: 'place', label: 'Erase', key: '0', options: ['size'], does: 'Removes rocks, plants and grass', glyph: [-6, -6, 6, 6, -6, 6, 6, -6] },
+  rock: { group: 'place', key: '9', options: SCATTER, scale: [0.4, 5], foot: 0.5, body: [0.6, 0.8] },
+  stack: { group: 'place', key: '9', options: SCATTER, scale: [3.8, 12], foot: 0.4, body: [0.5, 1.1] },
+  palm: { group: 'place', key: '9', options: SCATTER, scale: [5, 11], foot: 0.2, dry: true, body: [0.8, 1.2] },
+  tree: { group: 'place', key: '9', options: SCATTER, scale: [3.5, 8.5], foot: 0.32, dry: true, body: [0.65, 1.2] },
+  bush: { group: 'place', key: '9', options: SCATTER, scale: [0.8, 3.2], foot: 0.5, dry: true, body: [0.7, 1] },
+  plant: { group: 'place', key: '9', options: SCATTER, scale: [0.6, 1.5], foot: 0.4, dry: true, body: [0.8, 1.1] },
+  shell: { group: 'place', key: '9', options: SCATTER, scale: [0.12, 0.34], foot: 0.7 },
+  erase: { group: 'place', key: '0', options: ['size'], glyph: [-6, -6, 6, 6, -6, 6, 6, -6] },
 };
 const NUMBER_KEYS = ['erase', 'raise', 'lower', 'push', 'smooth', 'flatten', 'cliff', 'noise', 'paint', 'place'];
 // Items that can stand in each other's way; anything set into the blocks of a cliff wall would vanish inside them.
-const SOLID = { ...Object.fromEntries(Object.entries(TOOLS).filter(([, t]) => t.foot)), slab: { label: 'Cliff wall', foot: 0.3 } };
+const SOLID = { ...Object.fromEntries(Object.entries(TOOLS).filter(([, t]) => t.foot)), slab: { foot: 0.3 } };
+const solidLabel = (type) => (type === 'slab' ? strings.brush.cliffWall : strings.tools[type].label);
 
 const percent = (v) => `${Math.round(v * 100)}%`;
 const NO_GLYPH = [];
@@ -172,10 +172,10 @@ export default async function create(ctx) {
   const sizeAt = (k) => lerp(...TOOLS[tool].scale, clamp(k) ** 1.6);
   const metres = (m) => `${m.toFixed(m < 1 ? 2 : m < 10 ? 1 : 0)} m`;
   const controls = {
-    size: { label: 'Size', min: 0, max: 1, step: 0.01, format: () => metres(TOOLS[tool].scale ? sizeAt(options.size) : radius() * 2) },
-    strength: { label: 'Strength', min: 0.05, max: 1, step: 0.01, format: percent },
-    density: { label: 'Density', min: 0, max: 1, step: 0.01, format: percent },
-    cliff: { label: 'Height', min: 1, max: 20, step: 0.5, format: (v) => `${v.toFixed(1)} m` },
+    size: { min: 0, max: 1, step: 0.01, format: () => metres(TOOLS[tool].scale ? sizeAt(options.size) : radius() * 2) },
+    strength: { min: 0.05, max: 1, step: 0.01, format: percent },
+    density: { min: 0, max: 1, step: 0.01, format: percent },
+    cliff: { min: 1, max: 20, step: 0.5, format: (v) => `${v.toFixed(1)} m` },
   };
 
   let tool = 'look', lastPaint = 'paint-sand', lastPlace = 'rock', hidden = false, overlay = true;
@@ -570,7 +570,7 @@ export default async function create(ctx) {
   function wet(x, z) {
     if (!TOOLS[tool].dry) return '';
     const above = terrain.heightAt(x, z) - params.tide, climb = Math.hypot(x - sight.x, z - sight.z) < 12 ? sight.climb : CLIMB;
-    return above < 0 ? 'Needs dry land' : above < Math.max(climb, 0.15) ? 'Too close to the waves' : '';
+    return above < 0 ? strings.brush.needsDryLand : above < Math.max(climb, 0.15) ? strings.brush.tooCloseToWaves : '';
   }
   /**
    * Largest size up to `scale` that has room on a spot; not positive when a neighbour covers it, or would bury it. Distances are in summed
@@ -580,7 +580,7 @@ export default async function create(ctx) {
     const { foot } = TOOLS[tool], minor = scale * foot * 0.35;
     let fit = scale, depth = 0, tomb = '';
     for (const type in SOLID) {
-      const gap = type === tool ? same : other, { dry, label } = SOLID[type], block = `Too close to a ${label.toLowerCase()}`;
+      const gap = type === tool ? same : other, { dry } = SOLID[type], block = strings.brush.tooCloseTo(solidLabel(type));
       for (const i of ctx.scatter.items[type]) {
         const theirs = i.scale * SOLID[type].foot;
         if (i.hidden || theirs < minor) continue;
@@ -958,15 +958,17 @@ export default async function create(ctx) {
   }
 
   let labelled = NaN, label = '';
+  onLanguageChange(() => (labelled = NaN));
   function readout() {
     const now = TOOLS[effective()];
-    if (brush.edge) return panel.setReadout('The map ends here', pointer);
+    if (brush.edge) return panel.setReadout(strings.brush.mapEnds, pointer);
     if (!brush.on || (now.group !== 'sculpt' && !now.scale)) return panel.setReadout('');
     if (now.scale) return panel.setReadout(next.fit ? '' : next.block, pointer);
     const h = Math.round((terrain.heightAt(brush.x, brush.z) - params.tide) * 10);
     if (h !== labelled) {
       labelled = h;
-      label = `${(Math.abs(h) / 10).toFixed(1)} m ${h < 0 ? 'below' : 'above'} sea`;
+      const metresFromSea = (Math.abs(h) / 10).toFixed(1);
+      label = h < 0 ? strings.brush.belowSea(metresFromSea) : strings.brush.aboveSea(metresFromSea);
     }
     panel.setReadout(label, pointer);
   }

@@ -10,6 +10,7 @@ A hand-painted tropical island that you can reshape while you look at it. The la
 - **Paint and place:** sand, meadow and bare rock, then stones, sea stacks, palms, trees, bushes and shells.
 - **Look around:** drag to turn, Shift + right-drag to move, scroll to come closer, double-click to fly to a spot and back.
 - **Keep it:** undo and redo, save in the browser, download as a file, or grow a new island from a seed.
+- **Read it in your language:** English or Simplified Chinese. The page follows the browser, and you can switch at the bottom of the panel.
 
 Shadeland is made for desktop browsers with WebGL 2.
 

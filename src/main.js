@@ -2,6 +2,7 @@ import './core/chunks.js';
 import { Camera, VIEWS } from './core/camera.js';
 import { FrameBlock } from './core/frame.js';
 import { blit, createTexture, Program, setState, Target } from './core/gl.js';
+import { strings } from './core/locale.js';
 import { clamp, mat4, rad, smoothstep } from './core/math.js';
 import { createParams } from './core/params.js';
 import { guardContext, guardReload, rescue, withoutWebGL } from './core/rescue.js';
@@ -338,10 +339,10 @@ async function gpuIdle() {
 async function warmUp() {
   const all = [...programs.values()];
   for (let left = all.length; left; left = all.filter((p) => !p.done).length) {
-    veil.textContent = `Mixing the paints… ${Math.round((1 - left / all.length) * 100)} %`;
+    veil.textContent = strings.veil.mixing(Math.round((1 - left / all.length) * 100));
     await new Promise((r) => setTimeout(r, 30));
   }
-  veil.textContent = 'Painting the island…';
+  veil.textContent = strings.veil.painting;
   const home = structuredClone(ctx.camera.pose);
   for (const view of ['island', 'cliffs', 'low', 'beach', home]) {
     ctx.camera.set(view, true);

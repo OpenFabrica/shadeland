@@ -1,5 +1,7 @@
+import { chooseLanguage, language, LANGUAGE_NAMES, onLanguageChange, strings } from '../core/locale.js';
 import { SCHEMA } from '../core/params.js';
 import { clamp, hash2, noise2 } from '../core/math.js';
+import { store } from '../core/store.js';
 
 // Icons are pen lines over a loose colour wash that deliberately misses the outline a little.
 const W = (d, fill) => `<path class="wash"${fill ? ` style="fill:${fill}"` : ''} d="${d}"/>`;
@@ -38,21 +40,34 @@ const ICONS = {
   chevron: L('M6.5 9.6c1.8 1.8 3.6 3.5 5.5 5.3 1.8-1.9 3.6-3.6 5.5-5.4'),
   close: L('M6.3 6.5c3.8 3.6 7.6 7.2 11.3 11.1M17.5 6.3C13.8 10 10.2 13.7 6.5 17.6'),
 };
-const GROUPS = { sculpt: 'Sculpt', paint: 'Paint', place: 'Place' };
-const VIEW_LABELS = { hero: 'Waves shot', island: 'Island', beach: 'Beach', cliffs: 'Cliffs', low: 'Low', top: 'Top' };
+const TOOL_GROUPS = ['sculpt', 'paint', 'place'];
+const VIEW_NAMES = ['hero', 'island', 'beach', 'cliffs', 'low', 'top'];
 const SLOTS = 'shadeland.saves', HELP = 'shadeland.help', OPEN = 'shadeland.panel';
 
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
+function localize(apply) {
+  apply();
+  onLanguageChange(apply);
+}
+function setProp(node, key, value) {
+  if (key === 'html') node.innerHTML = value;
+  else if (value === true) node.setAttribute(key, '');
+  else if (value !== false && value != null) node.setAttribute(key, value);
+}
+function localizedText(read) {
+  const node = new Text();
+  localize(() => (node.data = read()));
+  return node;
+}
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else if (k === 'html') node.innerHTML = v;
-    else if (v === true) node.setAttribute(k, '');
-    else if (v !== false && v != null) node.setAttribute(k, v);
+    else if (typeof v === 'function') localize(() => setProp(node, k, v()));
+    else setProp(node, k, v);
   }
-  node.append(...children.filter(Boolean));
+  node.append(...children.filter(Boolean).map((child) => (typeof child === 'function' ? localizedText(child) : child)));
   return node;
 }
 
@@ -107,25 +122,6 @@ function paper(node) {
   return node;
 }
 
-const store = {
-  get(key, fallback) {
-    try {
-      return JSON.parse(localStorage.getItem(key)) ?? fallback;
-    } catch {
-      return fallback;
-    }
-  },
-  /** False when the browser refuses, because storage is full or switched off. */
-  set(key, value) {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-      return true;
-    } catch {
-      return false;
-    }
-  },
-};
-
 // Terrain compresses to a fraction of its size, which is what lets several islands fit into localStorage.
 async function pack(data) {
   const stream = new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -174,21 +170,22 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
   for (const type of ['pointerout', 'focusout', 'pointerdown']) host.addEventListener(type, hideTip);
 
   const button = (name, label, onclick, { keys, note, pressed, cls = 'tool', text } = {}) =>
-    el('button', { type: 'button', class: cls, 'aria-label': label, 'aria-pressed': pressed, 'data-tip': label, 'data-keys': keys, 'data-note': note, onclick, html: icon(name) + (text ? `<span>${text}</span>` : '') });
+    el('button', { type: 'button', class: cls, 'aria-label': label, 'aria-pressed': pressed, 'data-tip': label, 'data-keys': keys, 'data-note': note, onclick, html: icon(name) }, text && el('span', {}, text));
 
   // Tool rail
   const toolButtons = {};
   const toolButton = (id) => {
-    const t = tools[id], row = Object.values(tools).filter((o) => o.key === t.key), after = row[(row.indexOf(t) + 1) % row.length];
-    const note = after === t ? t.does : `${t.does}. Press ${t.key} again: ${after.label}`;
-    toolButtons[id] = button(id, t.label, () => actions.pick(id), { keys: t.key, note, pressed: 'false', cls: `tool ${id === 'look' ? 'wide' : 'named'}`, text: t.label });
+    const { key } = tools[id], row = Object.keys(tools).filter((other) => tools[other].key === key), nextId = row[(row.indexOf(id) + 1) % row.length];
+    const label = () => strings.tools[id].label;
+    const note = () => (nextId === id ? strings.tools[id].does : strings.nextToolOnKey(strings.tools[id].does, key, strings.tools[nextId].label));
+    toolButtons[id] = button(id, label, () => actions.pick(id), { keys: key, note, pressed: 'false', cls: `tool ${id === 'look' ? 'wide' : 'named'}`, text: label });
     return toolButtons[id];
   };
-  const rail = paper(el('div', { class: 'rail', role: 'toolbar', 'aria-label': 'Tools' },
+  const rail = paper(el('div', { class: 'rail', role: 'toolbar', 'aria-label': () => strings.panel.tools },
     el('div', { class: 'rail-tools' },
       el('div', { class: 'group' }, toolButton('look')),
-      ...Object.entries(GROUPS).map(([group, label]) =>
-        el('div', { class: 'group', role: 'group', 'aria-label': label }, el('h2', {}, label), ...Object.keys(tools).filter((id) => tools[id].group === group).map(toolButton))),
+      ...TOOL_GROUPS.map((group) =>
+        el('div', { class: 'group', role: 'group', 'aria-label': () => strings.toolGroups[group] }, el('h2', {}, () => strings.toolGroups[group]), ...Object.keys(tools).filter((id) => tools[id].group === group).map(toolButton))),
     ),
   ));
 
@@ -214,45 +211,50 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
   }
 
   // Options strip: every control exists once and is shown when the active tool uses it.
-  const optionSliders = Object.fromEntries(Object.entries(controls).map(([key, c]) => [key, slider({ ...c, value: options[key], oninput: (v) => (options[key] = v) })]));
+  const optionSliders = Object.fromEntries(Object.entries(controls).map(([key, c]) => [key, slider({ ...c, label: () => strings.options[key], value: options[key], oninput: (v) => (options[key] = v) })]));
   const stripName = el('strong', {}), stripDoes = el('span', { class: 'hint' }), stripShift = el('span', { class: 'hint shift' });
-  const strip = paper(el('div', { class: 'strip', role: 'group', 'aria-label': 'Tool options' },
+  const strip = paper(el('div', { class: 'strip', role: 'group', 'aria-label': () => strings.panel.toolOptions },
     el('div', { class: 'about' }, stripName, stripDoes, stripShift), ...Object.values(optionSliders).map((s) => s.node)));
 
   // Right panel
-  const undo = button('undo', 'Undo', actions.undo, { keys: `${actions.mod} Z` });
-  const redo = button('redo', 'Redo', actions.redo, { keys: `⇧ ${actions.mod} Z` });
+  const undo = button('undo', () => strings.panel.undo, actions.undo, { keys: `${actions.mod} Z` });
+  const redo = button('redo', () => strings.panel.redo, actions.redo, { keys: `⇧ ${actions.mod} Z` });
   const body = el('div', { class: 'panel-body', id: 'panel-body' });
   const fold = el('button', { type: 'button', class: 'tool fold', 'aria-controls': 'panel-body', html: icon('chevron'), onclick: () => { setOpen(!panel.classList.contains('open')); store.set(OPEN, panel.classList.contains('open')); } });
-  const panel = paper(el('section', { class: 'panel', 'aria-label': 'Studio' },
-    el('header', {}, el('h1', {}, 'Shadeland'), undo, redo, button('hide', 'Hide everything', actions.toggleUi, { keys: 'H' }), fold), body));
+  const panel = paper(el('section', { class: 'panel', 'aria-label': () => strings.panel.studio },
+    el('header', {}, el('h1', {}, 'Shadeland'), undo, redo, button('hide', () => strings.panel.hideAll, actions.toggleUi, { keys: 'H' }), fold), body));
+  function describeFold() {
+    const open = panel.classList.contains('open');
+    fold.setAttribute('aria-label', open ? strings.panel.closePanel : strings.panel.openPanel);
+    fold.dataset.tip = open ? strings.panel.closePanelTip : strings.panel.openPanelTip;
+  }
+  onLanguageChange(describeFold);
   function setOpen(open) {
     panel.classList.toggle('open', open);
     body.inert = !open;
     fold.setAttribute('aria-expanded', open);
-    fold.setAttribute('aria-label', open ? 'Close the studio panel' : 'Open the studio panel');
-    fold.dataset.tip = open ? 'Close' : 'Views, light, water and saves';
+    describeFold();
   }
 
   const sliders = {};
   const slidersOf = (group) => Object.entries(SCHEMA).filter(([, s]) => s.group === group).map(([key, s]) => {
     const digits = s.step >= 1 ? 0 : s.step >= 0.1 ? 1 : 2;
-    sliders[key] = slider({ ...s, value: params[key], reset: s.value, hint: 'Double-click to reset', format: (v) => v.toFixed(digits), oninput: (v) => params.set(key, v) });
+    sliders[key] = slider({ ...s, label: () => strings.params[key], value: params[key], reset: s.value, hint: () => strings.panel.doubleClickResets, format: (v) => v.toFixed(digits), oninput: (v) => params.set(key, v) });
     return sliders[key].node;
   });
   // The World sliders sit with the island actions; every other group folds.
   const groups = [...new Set(Object.values(SCHEMA).map((s) => s.group))].filter((group) => group !== 'World').map((group) =>
-    el('details', { name: 'studio' }, el('summary', { html: `<span>${group}</span>${icon('chevron')}` }), ...slidersOf(group)));
+    el('details', { name: 'studio' }, el('summary', { html: () => `<span>${strings.paramGroups[group]}</span>${icon('chevron')}` }), ...slidersOf(group)));
   params.on((key, value) => sliders[key]?.show(value));
   function resetSliders() {
     const before = Object.keys(SCHEMA).map((key) => [key, params[key]]);
     for (const key in SCHEMA) params.set(key, SCHEMA[key].value);
-    toast('All sliders are back at their start.', () => before.forEach(([key, value]) => params.set(key, value)));
+    toast(strings.toast.slidersReset, () => before.forEach(([key, value]) => params.set(key, value)));
   }
 
-  const chip = (label, onclick, name, note) => el('button', { type: 'button', class: 'chip', 'data-tip': note, onclick, html: `${name ? icon(name) : ''}<span>${label}</span>` });
+  const chip = (label, onclick, name, note) => el('button', { type: 'button', class: 'chip', 'data-tip': note, onclick, html: name ? icon(name) : '' }, el('span', {}, label));
   const seed = el('input', {
-    type: 'number', min: 1, max: 999999, step: 1, value: ctx.terrain.seed, 'aria-label': 'Island seed',
+    type: 'number', min: 1, max: 999999, step: 1, value: ctx.terrain.seed, 'aria-label': () => strings.panel.seedLabel,
     onfocus: () => requestAnimationFrame(() => seed.select()),
     onblur: () => {
       if (+seed.value === ctx.terrain.seed) return;
@@ -266,17 +268,17 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
       seed.blur();
     },
   });
-  const saveName = el('input', { type: 'text', maxlength: 32, 'aria-label': 'Name for this island', onkeydown: (e) => e.key === 'Enter' && save() });
-  const saves = el('ul', { class: 'saves', 'aria-label': 'Saved islands' });
-  const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => { const f = file.files[0]; file.value = ''; if (f) open(async () => JSON.parse(await f.text()), `Opened ${f.name}.`); } });
+  const saveName = el('input', { type: 'text', maxlength: 32, 'aria-label': () => strings.panel.saveNameLabel, onkeydown: (e) => e.key === 'Enter' && save() });
+  const saves = el('ul', { class: 'saves', 'aria-label': () => strings.panel.savedIslands });
+  const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => { const f = file.files[0]; file.value = ''; if (f) open(async () => JSON.parse(await f.text()), strings.toast.opened(f.name)); } });
 
   /** Growing blocks the page for a moment, so the message has to reach the screen first. */
   function grow(value) {
-    toast('Painting a new island…');
+    toast(strings.toast.growing);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       actions.regenerate(value);
       suggestName();
-      toast(`Island ${value} is ready.`, actions.undo);
+      toast(strings.toast.islandReady(value), actions.undo);
     }));
   }
   async function open(read, done) {
@@ -284,7 +286,7 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
       actions.load(await read());
       toast(done, actions.undo);
     } catch {
-      toast('That is not an island this version can open.');
+      toast(strings.toast.cannotOpen);
     }
   }
 
@@ -297,55 +299,63 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
     else all.delete(name);
     const done = store.set(SLOTS, Object.fromEntries(all));
     if (done) listSaves();
-    else toast('This browser has no room left. Use Download instead.');
+    else toast(strings.toast.storageFull);
     return done;
   }
+  let suggestedName = '';
   /** Suggests a name that no saved island has yet, so that saving a new one never replaces an old one. */
   function suggestName() {
-    const taken = slots();
-    let name = 'My island';
-    for (let n = 2; taken.has(name); n++) name = `My island ${n}`;
-    saveName.value = name;
+    const taken = slots(), base = strings.panel.defaultIslandName;
+    suggestedName = base;
+    for (let n = 2; taken.has(suggestedName); n++) suggestedName = `${base} ${n}`;
+    saveName.value = suggestedName;
   }
   suggestName();
   // Saving and deleting run one after the other, in the order the user asked for them.
   let pending = Promise.resolve();
-  const inOrder = (job) => (pending = pending.then(job).catch(() => toast('That did not work. Use Download to keep this island.')));
+  const inOrder = (job) => (pending = pending.then(job).catch(() => toast(strings.toast.saveFailed)));
   function save() {
-    const name = saveName.value.trim() || 'My island', world = actions.save();
+    const name = saveName.value.trim() || strings.panel.defaultIslandName, world = actions.save();
     inOrder(async () => {
       const text = await pack(world), before = slots().get(name);
       if (!putSlot(name, text)) return;
-      if (before) toast(`Replaced “${name}”.`, () => inOrder(() => putSlot(name, before)));
-      else toast(`Saved “${name}” in this browser.`);
+      if (before) toast(strings.toast.replaced(name), () => inOrder(() => putSlot(name, before)));
+      else toast(strings.toast.saved(name));
     });
   }
   const discard = (name) => inOrder(() => {
     const before = slots().get(name);
-    if (before && putSlot(name)) toast(`Deleted “${name}”.`, () => inOrder(() => putSlot(name, before)));
+    if (before && putSlot(name)) toast(strings.toast.deleted(name), () => inOrder(() => putSlot(name, before)));
   });
   function listSaves() {
     saves.replaceChildren(...[...slots()].map(([name, text]) => {
-      const pick = el('button', { type: 'button', class: 'chip', 'aria-label': `Load ${name}`, onclick: () => { saveName.value = name; open(() => unpack(text), `Loaded “${name}”.`); } }, name);
-      const drop = button('close', `Delete ${name}`, () => { hideTip(); discard(name); }, { cls: 'tool small' });
+      const pick = el('button', { type: 'button', class: 'chip', 'aria-label': strings.panel.loadIsland(name), onclick: () => { saveName.value = name; open(() => unpack(text), strings.toast.loaded(name)); } }, name);
+      const drop = button('close', strings.panel.deleteIsland(name), () => { hideTip(); discard(name); }, { cls: 'tool small' });
       return el('li', {}, pick, drop);
     }));
   }
-  listSaves();
+  localize(listSaves);
+  onLanguageChange(() => {
+    if (saveName.value === suggestedName && !slots().has(suggestedName)) suggestName();
+  });
+
+  const languageChips = Object.entries(LANGUAGE_NAMES).map(([code, name]) =>
+    el('button', { type: 'button', class: 'chip', lang: code, 'aria-pressed': () => String(code === language), onclick: () => chooseLanguage(code) }, name));
 
   body.append(
-    el('div', { class: 'views', role: 'group', 'aria-label': 'Views' }, ...Object.entries(VIEW_LABELS).map(([view, label]) => chip(label, () => actions.view(view)))),
+    el('div', { class: 'views', role: 'group', 'aria-label': () => strings.panel.viewsGroup }, ...VIEW_NAMES.map((view) => chip(() => strings.views[view], () => actions.view(view)))),
     ...groups,
-    el('div', { class: 'row reset' }, chip('Reset sliders', resetSliders, 'reset')),
-    el('div', { class: 'world', role: 'group', 'aria-label': 'Island' },
-      el('div', { class: 'row' }, chip('New island', () => grow(1 + Math.floor(Math.random() * 999999)), 'dice'), chip('Restart', () => grow(ctx.terrain.seed), 'reset', 'Grows this island again from its seed, without your changes')),
-      el('label', { class: 'field' }, el('span', {}, 'Seed'), seed),
+    el('div', { class: 'row reset' }, chip(() => strings.panel.resetSliders, resetSliders, 'reset')),
+    el('div', { class: 'world', role: 'group', 'aria-label': () => strings.panel.islandGroup },
+      el('div', { class: 'row' }, chip(() => strings.panel.newIsland, () => grow(1 + Math.floor(Math.random() * 999999)), 'dice'), chip(() => strings.panel.restart, () => grow(ctx.terrain.seed), 'reset', () => strings.panel.restartNote)),
+      el('label', { class: 'field' }, el('span', {}, () => strings.panel.seed), seed),
       ...slidersOf('World'),
-      el('div', { class: 'row' }, saveName, chip('Save', save, 'save')),
+      el('div', { class: 'row' }, saveName, chip(() => strings.panel.save, save, 'save')),
       saves,
-      el('div', { class: 'row' }, chip('Download', () => download(new Blob([JSON.stringify(actions.save())], { type: 'application/json' }), `${fileName(saveName.value)}.json`), 'download'), chip('Open file', () => file.click(), 'open'), file),
-      el('div', { class: 'row' }, chip('Save picture', () => actions.picture((blob) => { download(blob, `${fileName(saveName.value)}.png`); toast('Picture saved.'); }), 'photo')),
+      el('div', { class: 'row' }, chip(() => strings.panel.download, () => download(new Blob([JSON.stringify(actions.save())], { type: 'application/json' }), `${fileName(saveName.value)}.json`), 'download'), chip(() => strings.panel.openFile, () => file.click(), 'open'), file),
+      el('div', { class: 'row' }, chip(() => strings.panel.savePicture, () => actions.picture((blob) => { download(blob, `${fileName(saveName.value)}.png`); toast(strings.toast.pictureSaved); }), 'photo')),
     ),
+    el('div', { class: 'row languages', role: 'group', 'aria-label': () => strings.panel.languageGroup }, ...languageChips),
   );
 
   const message = el('div', { class: 'toast', role: 'status' });
@@ -357,7 +367,7 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
   /** Short message; with `undo` it stays longer and offers a button that takes the step back. */
   function toast(text, undo = null) {
     takeBack = undo;
-    message.replaceChildren(el('span', {}, text), ...(undo ? [el('button', { type: 'button', onclick: () => { hideToast(); undo(); } }, 'Undo')] : []));
+    message.replaceChildren(el('span', {}, text), ...(undo ? [el('button', { type: 'button', onclick: () => { hideToast(); undo(); } }, strings.panel.undo)] : []));
     message.classList.add('on');
     message.inert = false;
     clearTimeout(messageTimer);
@@ -365,7 +375,7 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
   }
 
   const readout = el('div', { class: 'readout', 'aria-hidden': 'true' });
-  const peek = el('button', { type: 'button', class: 'peek', 'aria-label': 'Show the interface', html: icon('look'), onclick: actions.toggleUi });
+  const peek = el('button', { type: 'button', class: 'peek', 'aria-label': () => strings.panel.showInterface, html: icon('look'), onclick: actions.toggleUi });
   host.append(rail, panel, strip, readout, tip, message, peek);
   setOpen(innerWidth > 720 && store.get(OPEN, innerWidth >= 1000));
 
@@ -392,9 +402,9 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
     const touch = matchMedia('(pointer: coarse)').matches;
     const help = paper(el('p', { class: 'help' },
       el('span', {},
-        touch ? 'Drag to look around, pinch to come closer. Pick Raise, then hold on the water to pull up land.' : 'Drag to look around, Shift + right-drag to move, scroll to come closer. Pick Raise, then hold on the water to pull up land.', el('br'),
-        `Double-${touch ? 'tap' : 'click'} a spot to see it up close, and again to go back.`),
-      button('close', 'Dismiss help', () => { store.set(HELP, true); hideTip(); help.remove(); }, { cls: 'tool small' })));
+        () => (touch ? strings.help.moveByTouch : strings.help.moveByMouse), el('br'),
+        () => (touch ? strings.help.closeUpByTouch : strings.help.closeUpByMouse)),
+      button('close', () => strings.help.dismiss, () => { store.set(HELP, true); hideTip(); help.remove(); }, { cls: 'tool small' })));
     host.append(help);
   }
 
@@ -403,6 +413,14 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
     const b = e.target.closest('button, input[type=range], summary');
     if (b) requestAnimationFrame(() => b.blur());
   });
+
+  function describeTool() {
+    const { label, does, shift = '' } = strings.tools[tool];
+    stripName.textContent = label;
+    stripDoes.textContent = does;
+    stripShift.textContent = shift;
+  }
+  onLanguageChange(describeTool);
 
   let shown = '';
   return {
@@ -413,9 +431,7 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
       toolButtons[id].setAttribute('aria-pressed', 'true');
       toolButtons[id].scrollIntoView({ block: 'nearest', inline: 'nearest' });
       for (const key in optionSliders) optionSliders[key].node.hidden = !t.options?.includes(key);
-      stripName.textContent = t.label;
-      stripDoes.textContent = t.does;
-      stripShift.textContent = t.shift || '';
+      describeTool();
       strip.classList.toggle('on', !!t.options);
     },
     showOption: (key) => optionSliders[key].show(options[key]),
@@ -423,7 +439,7 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
       host.classList.toggle('bare', hidden);
       for (const part of [rail, panel, strip]) part.inert = hidden;
       hideToast();
-      if (hidden) toast(matchMedia('(pointer: coarse)').matches ? 'Tap the eye in the corner to bring the tools back.' : 'Press H or move to the corner to bring the tools back.');
+      if (hidden) toast(matchMedia('(pointer: coarse)').matches ? strings.toast.bringBackByTouch : strings.toast.bringBackByMouse);
       showPeek();
     },
     /** Small label beside a mouse pointer or above a finger; an empty text hides it. */

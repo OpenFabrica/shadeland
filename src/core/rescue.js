@@ -1,3 +1,5 @@
+import { strings } from './locale.js';
+
 // A page that starts again shows the same island from the same place: after a reload, and when the graphics driver took the
 // picture away (a crash, an update, sleep). It then also leaves out the effect the driver died on.
 const KEY = 'shadeland.rescue';
@@ -47,14 +49,14 @@ export function guardReload(take) {
 export function withoutWebGL(veil) {
   const until = at + PAUSE;
   if (Date.now() > until) {
-    veil.textContent = 'This island needs WebGL 2 with float render targets. Try a current desktop browser.';
+    veil.textContent = strings.veil.needsWebGL;
     return;
   }
   store({ at, tries, skip, pose, world });
   const tick = () => {
     const s = Math.ceil((until - Date.now()) / 1000);
     if (s <= 0) return location.reload();
-    veil.textContent = `The graphics driver was reset, and the browser holds 3D back for a moment. Repainting in ${s} s; restarting the browser is quicker.`;
+    veil.textContent = strings.veil.waitingForDriver(s);
     setTimeout(tick, 500);
   };
   tick();
@@ -64,7 +66,7 @@ export function withoutWebGL(veil) {
 export function guardContext(canvas, veil, take) {
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    veil.textContent = 'The graphics driver was reset. Repainting…';
+    veil.textContent = strings.veil.repainting;
     document.body.dataset.state = '';
     crashed = true;
     setTimeout(() => {
@@ -72,7 +74,7 @@ export function guardContext(canvas, veil, take) {
       const counted = store({ at: Date.now(), tries: rescue.tries, skip: [...new Set([...skip, ...(suspect ? [suspect] : [])])], ...state });
       // Without a count of the crashes, reloading could go on for ever.
       if (counted && rescue.tries < LIMIT) location.reload();
-      else veil.textContent = 'The graphics driver was reset. Close other heavy tabs or update the driver, then reload.';
+      else veil.textContent = strings.veil.driverKeepsFailing;
     }, 1200);
   });
 }
