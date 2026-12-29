@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shadeland</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231582a4'/%3E%3Cellipse cx='16' cy='23' rx='13' ry='5' fill='%23f5d6a0'/%3E%3Cpath d='M6 22c2-9 6-13 10-13s8 4 10 13z' fill='%237dac45'/%3E%3Cpath d='M16 9c4 0 8 4 10 13H16z' fill='%234f8450'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="src/ui/style.css" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #1582a4; }
+      #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+      #veil { position: fixed; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; background: #fbf3e2; color: #3d3a4a; font: 500 1.05rem/1.5 'Avenir Next', 'Segoe UI', system-ui, sans-serif; transition: opacity 0.8s ease, visibility 0.8s; }
+      [data-state='ready'] #veil { opacity: 0; visibility: hidden; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="ui"></div>
+    <div id="veil" role="status">Painting the island…</div>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>
