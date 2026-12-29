@@ -10,14 +10,24 @@ vec3 skyWash(float h) {
   vec3 c = mix(vec3(.915, .93, .905), vec3(.80, .895, .905), smoothstep(0., .13, h));
   c = mix(c, vec3(.60, .795, .895), smoothstep(.08, .28, h));
   c = mix(c, vec3(.44, .69, .865), smoothstep(.22, .50, h));
-  return mix(c, vec3(.32, .57, .80), smoothstep(.45, 1., h));
+  c = mix(c, vec3(.32, .57, .80), smoothstep(.45, 1., h));
+  return mix(c, mix(vec3(.80, .83, .84), vec3(.66, .71, .75), smoothstep(0., .6, h)), uMoon.w * .85);
+}
+vec3 duskOver(vec3 c, vec3 dir) {
+  float h = max(dir.y, 0.), facing = dot(normalize(dir.xz + 1e-5), normalize(uSky.xz + 1e-5)) * .5 + .5;
+  vec3 ember = mix(vec3(1.02, .66, .38), mix(vec3(.96, .60, .56), vec3(.70, .58, .74), smoothstep(.12, .42, h)), smoothstep(.02, .20, h));
+  return mix(c, ember, uWeather.w * (1. - uMoon.w * .8) * mix(.45, 1., facing * facing) * smoothstep(.75, .05, h) * .9);
+}
+vec3 moonGlow(vec3 dir) {
+  float close = sat(dot(dir, uMoon.xyz));
+  return glowing(vec3(.62, .72, .86)) * uSky.w * (1. - uMoon.w) * (.55 * pow(close, 260.) + .13 * pow(close, 22.));
 }
 // Painted sky colour for a world-space direction, softened for reflections: wash, blurred clouds, sun glow.
 vec3 skyColor(vec3 dir) {
   float h = max(dir.y, 0.);
   float n = textureLod(uNoiseTex, dir.xz / (h + .35) * .17 + uTime * .0006, 2.).g;
   vec3 c = mix(skyWash(h), vec3(.955, .945, .925), smoothstep(.50, .68, n) * .6 * min(uSea.w, 1.4));
-  return c + vec3(.10, .07, .02) * pow(sat(dot(dir, uSun.xyz)), 12.);
+  return duskOver(c, dir) + vec3(.10, .07, .02) * (1. - uSky.w) * pow(sat(dot(dir, uSun.xyz)), 12.) + moonGlow(dir);
 }
 // Drifting cloud shadow on the ground or sea at xz: 1 in full sun, about .8 under a cloud.
 float cloudShade(vec2 xz) {
@@ -98,6 +108,24 @@ const FS = /* glsl */ `
 #include <gbuffer>
 uniform sampler2D uCloudTex;
 in vec3 vDir;
+vec3 stars(vec3 dir) {
+  vec3 sum = vec3(0.);
+  vec2 flatSky = dir.xz / (1. + max(dir.y, 0.));
+  for (int layer = 0; layer < 2; layer++) {
+    vec2 p = flatSky * (layer == 0 ? 34. : 78.), cell = floor(p);
+    vec3 own = hash32(cell + float(layer) * 91.);
+    float px = max(length(fwidth(p)), 1e-5), rank = pow(own.z, 5.), reach = max(.035 + .05 * rank, px * (.6 + .8 * rank));
+    float shine = smoothstep(reach, reach * .2, distance(p, cell + .15 + .7 * own.xy)) * (.22 + .78 * rank) * step(.45, hash12(cell + 37.));
+    sum += mix(vec3(1., .88, .74), vec3(.78, .88, 1.), own.x) * shine * (.82 + .18 * sin(uTime * (1.1 + 2. * own.y) + own.x * TAU));
+  }
+  return sum;
+}
+vec4 moonDisc(vec3 dir) {
+  float r = distance(dir, uMoon.xyz) / .034, aa = max(fwidth(r), .01);
+  vec2 face = vec2(dot(dir, normalize(cross(vec3(0, 1, 0), uMoon.xyz))), dir.y - uMoon.y) / .034;
+  float seas = smoothstep(.46, .62, textureLod(uNoiseTex, face * .06 + .31, 2.).g);
+  return vec4(mix(vec3(1., .98, .90), vec3(.80, .84, .88), seas * .7), smoothstep(1. + aa, 1. - aa, r));
+}
 void main() {
   vec3 dir = normalize(vDir);
   float az = atan(dir.x, -dir.z), el = degrees(asin(dir.y));
@@ -123,8 +151,14 @@ void main() {
   cloud += extra * (1. - cloud.a);
   cloud *= step(0., el) * smoothstep(${TILE_EL}., ${TILE_EL - 3}., el);
 
-  float sun = sat(dot(dir, uSun.xyz));
-  c = mix(c, uSunCol.rgb * vec3(1., .97, .86), .55 * pow(sun, 14.) + .35 * smoothstep(.9985, .9992, sun + band * .0006));
+  c = duskOver(c, dir);
+  float sun = sat(dot(dir, uSky.xyz)), clear = 1. - uMoon.w * .9;
+  c = mix(c, uSunCol.rgb * vec3(1., .97, .86), (.55 * pow(sun, 14.) + .35 * smoothstep(.9985, .9992, sun + band * .0006)) * (1. - uSky.w) * clear);
+  if (uSky.w > 0.) {
+    vec4 moon = moonDisc(dir);
+    c += moonGlow(dir) + glowing(stars(dir)) * uSky.w * clear * smoothstep(.0, .12, dir.y) * (1. - moon.a);
+    c = mix(c, glowing(moon.rgb * .96), moon.a * uSky.w * clear);
+  }
   c = cloud.rgb * mix(vec3(1.), uSunCol.rgb, .5) + c * (1. - cloud.a);
   c = mix(c, SEA_RIM, sat(.5 - dir.y / fwidth(dir.y)));
   writeSurface(c, vec3(0, 1, 0), 0., 0.);

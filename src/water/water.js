@@ -316,6 +316,12 @@ vec2 steadyDabs(vec2 p, float metres) {
   return mix(textureLod(uDabTex, p / size, 2.).rg, textureLod(uDabTex, p / (size * 2.), 2.).rg, smoothstep(.3, .7, fract(level)));
 }
 
+float evenLane(vec2 p, vec3 V, float dist, vec3 orb) {
+  float ahead = dot(normalize(-V.xz + 1e-5), normalize(orb.xz)), tall = clamp(dist * 2. * uCamFwd.w * uScreen.w / max(V.y, .008), .001, 64.);
+  float strokes = steadyDabs(p + uTime * vec2(.12, .07), max(70. * tall, 1.2)).r, middle = smoothstep(.95, 1., ahead);
+  return smoothstep(.64 - .20 * middle, .72 - .20 * middle, strokes) * smoothstep(.90, .985, ahead) * smoothstep(.62, .25, V.y) * (1. - uMoon.w) * (1. - .7 * uPaint.w);
+}
+
 // The body of a wave as overlapping paint: ahead: distance on the beach side of its lip (m), wide: size of its face (m).
 // The trough is an even dark band; firm: softness of its edge toward the beach, as a share of the size.
 void rollWave(inout vec3 c, float ahead, float wide, float power, float shallow, float firm) {
@@ -629,6 +635,8 @@ void main() {
     c = mix(c, image.rgb, cover * level * smoothstep(.06, .11, fresnel) * mix(fresnel * .5 * smoothstep(-.12, .14, sheen + (fresnel - .5) * .2), max(fresnel, .35) * bars, image.a));
     float far = smoothstep(50., 420., dist) * smoothstep(.36, .12, V.y);
     vec3 plain = mix(vec3(.298, .576, .733), vec3(.184, .502, .702), smoothstep(.0, .10, V.y));
+    float evening = uWeather.w * (1. - uMoon.w * .8);
+    plain = mix(plain, vec3(.62, .47, .56), evening * smoothstep(.22, .0, V.y) * .7);
     c = mix(c, plain * (1. + sheen * .22 * level), far * .88);
     // The open sea is laid in overlapping planes about as tall on the paper everywhere: slate, turquoise and petrol.
     float planes = smoothstep(18., 60., dist) * smoothstep(.32, .14, V.y) * offshore * (1. - .8 * uPaint.w);
@@ -643,6 +651,9 @@ void main() {
     c = mix(c, vec3(.55, .76, .88), .2 * smoothstep(.045, .008, V.y));
     c = mix(c, SEA_RIM, max(smoothstep(.05, .0, V.y) * .5, smoothstep(900., 3700., dist)));
   }
+
+  c = mix(c, vec3(.97, .60, .42), evenLane(p, V, dist, uSky.xyz) * uWeather.w * .75 * (1. - f.cover));
+  c = mix(c, glowing(vec3(.70, .78, .88)), evenLane(p, V, dist, uMoon.xyz) * uSky.w * .8 * (1. - f.cover));
 
   if (paint.z > 0.) {
     // From close by every glint turns out to be a family of smaller ones.

@@ -1,4 +1,5 @@
 import { clamp, lerp, noise2, rng, TAU } from '../core/math.js';
+import { SCHEMA } from '../core/params.js';
 import { dressCliffs } from './cliffs.js';
 import { HERO, heroRocks } from './hero.js';
 import { blur, REEFS } from './island.js';
@@ -362,7 +363,7 @@ class Scatter {
 
     // Groves: the authored ones, then the deepest hollows, each drawn out along the valley. Blue-green shrubs join the crowns at their
     // feet; a few yellow crowns stand on the sunny edge.
-    const sun = (this.ctx.params.sunAzimuth * TAU) / 360, sunny = [Math.sin(sun), -Math.cos(sun)], grown = [];
+    const sun = (SCHEMA.sunAzimuth.value * TAU) / 360, sunny = [Math.sin(sun), -Math.cos(sun)], grown = [];
     const shaded = (x, z) => {
       const [sx, sz] = land.seaward(x, z);
       return items.palm.some((p) => {

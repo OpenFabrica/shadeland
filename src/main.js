@@ -1,9 +1,10 @@
 import './core/chunks.js';
 import { Camera, VIEWS } from './core/camera.js';
+import { daylight } from './core/daylight.js';
 import { FrameBlock } from './core/frame.js';
 import { blit, createTexture, Program, setState, Target } from './core/gl.js';
 import { strings } from './core/locale.js';
-import { clamp, mat4, rad, smoothstep } from './core/math.js';
+import { clamp, mat4, smoothstep } from './core/math.js';
 import { createParams } from './core/params.js';
 import { guardContext, guardReload, rescue, withoutWebGL } from './core/rescue.js';
 import { buildTextures } from './core/textures.js';
@@ -16,6 +17,7 @@ import palms from './props/palms.js';
 import rocks from './props/rocks.js';
 import trees from './props/trees.js';
 import post from './render/post.js';
+import precipitation from './render/precipitation.js';
 import sky from './render/sky.js';
 import surface from './render/terrain.js';
 import editor from './ui/editor.js';
@@ -28,13 +30,14 @@ import surfSound from './water/surf-sound.js';
 import swash from './water/swash.js';
 import water from './water/water.js';
 import history from './world/history.js';
+import liveSky from './world/live-sky.js';
 import scatter from './world/scatter.js';
 import { SEABED, SIZE, RES, Terrain } from './world/terrain.js';
 
 // Effects the island can do without, should they crash the graphics driver.
-const OPTIONAL = new Set(['ripples', 'rocks', 'palms', 'trees', 'grass', 'houses', 'beach', 'fish', 'gulls', 'sky', 'spray']);
+const OPTIONAL = new Set(['ripples', 'rocks', 'palms', 'trees', 'grass', 'houses', 'beach', 'fish', 'gulls', 'sky', 'spray', 'precipitation']);
 // Creation order, and the order in which hooks run within a frame.
-const MODULES = { scatter, history, shore, swash, foam, caustics, ripples, terrain: surface, rocks, palms, trees, grass, houses, beach, fish, gulls, sky, water, spray, surfSound, post, editor };
+const MODULES = { scatter, history, shore, swash, foam, caustics, ripples, terrain: surface, rocks, palms, trees, grass, houses, beach, fish, gulls, sky, water, spray, precipitation, surfSound, liveSky, post, editor };
 const SHADOW_RES = 2048;
 
 const query = Object.fromEntries(new URLSearchParams(location.search));
@@ -77,6 +80,7 @@ const ctx = {
   time: queryNumber('t', 0, 0, 1e6),
   beat: 0, // wave periods elapsed
   dt: 0,
+  isFrozen: () => api.frozen,
   sun: [0, 1, 0],
   /** A render target as large as the picture, which follows its size from then on. Kept as `ctx.targets[name]`. */
   screenTarget(name, options) {
@@ -159,8 +163,7 @@ const BIAS = new Float32Array([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.
 function fillFrame() {
   const { frame, camera, params } = ctx;
   const { w, h } = targets.gbuffer;
-  const az = rad(params.sunAzimuth), el = rad(params.sunElevation);
-  const sun = (ctx.sun = [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)]);
+  const sky = (ctx.daylight = daylight(params)), sun = (ctx.sun = sky.key);
   const focus = camera.pose.target;
 
   // Orthographic sun view around the focus, snapped to whole texels so shadows do not crawl.
@@ -185,16 +188,19 @@ function fillFrame() {
   frame.set('uScreen', [w, h, 1 / w, 1 / h]);
   frame.set('uLens', [camera.near, camera.far, camera.aspect, (2 * camera.pose.dist * camera.tanHalf) / h]);
   frame.set('uSun', [...sun, texel]);
-  const low = 1 - smoothstep(14, 46, params.sunElevation);
-  frame.set('uSunCol', [1.02, 1 - 0.09 * low, 0.965 - 0.27 * low, 1]);
-  frame.set('uShadeCol', [0.7 - 0.06 * low, 0.72 - 0.08 * low, 0.88 - 0.04 * low, 1]);
+  frame.set('uSunCol', [...sky.light, 1]);
+  frame.set('uShadeCol', [...sky.shade, 1]);
+  frame.set('uMood', sky.mood);
+  frame.set('uSky', [...sky.sun, sky.night]);
+  frame.set('uMoon', [...sky.moon, sky.gloom]);
+  frame.set('uWeather', [params.rain, params.snow, params.fog, sky.dusk]);
   const gust = 0.75 + 0.25 * Math.sin(ctx.time * 0.31) + 0.2 * Math.sin(ctx.time * 0.83 + 1.7);
   frame.set('uWind', [0.83, 0.56, params.wind * gust, ctx.time * 0.9]);
   // Seen from afar, waves and foam are drawn larger, as a painter would.
   const zoom = smoothstep(24, 170, camera.pose.dist);
   frame.set('uWave', [params.tide, params.wavePeriod, 0.3 * params.waveSize * (1 + 0.7 * zoom), 0.42 * params.breakers * params.waveSize]);
   frame.set('uBeat', [ctx.beat, 0, 0, 0]);
-  frame.set('uSea', [params.foam, params.caustics, params.clarity, params.clouds]);
+  frame.set('uSea', [params.foam, params.caustics * sky.caustics, params.clarity, sky.clouds]);
   frame.set('uPaint', [params.ink, params.wash, params.grain, zoom]);
   frame.set('uWorld', [SIZE, 1 / SIZE, RES, SEABED]);
   frame.upload();

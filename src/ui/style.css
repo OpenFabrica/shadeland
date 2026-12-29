@@ -101,6 +101,10 @@
 .chip[aria-pressed="true"]::before { border-color: var(--coral); background: var(--blush); }
 .chip:hover::before { background: rgb(240 184 164 / .62); }
 .chip .icon { width: 18px; height: 18px; margin-left: -2px; }
+.live-sky { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 8px; padding: 0 0 9px; }
+.live-sky .chip { flex: 1 0 100%; }
+.live-sky a:hover { color: var(--coral); }
+.live-sky a[hidden] { display: none; }
 details { border-top: 1px solid rgb(61 58 74 / .22); }
 details[open] { padding-bottom: 7px; }
 summary { display: flex; align-items: center; justify-content: space-between; padding: 7px 2px; cursor: pointer; list-style: none; font-size: 15px; font-style: italic; }

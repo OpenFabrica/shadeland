@@ -174,7 +174,7 @@ export default async function create(ctx) {
     const sideways = ((a[0] - 2 * b[0] + c[0]) * -vz + (a[2] - 2 * b[2] + c[2]) * vx) / ground / (LOOK * LOOK);
     const effort = smoothstep(-0.1, 0.5, Math.sin(t * 0.45 + gull.mood) + 0.3 * Math.sin(t * 1.1 + gull.swell));
     stream.data.set([
-      ...b, gull.size,
+      ...b, gull.size * (1 - smoothstep(gull.seed * 0.7, gull.seed * 0.7 + 0.3, Math.max(ctx.daylight.night, params.rain, params.fog))),
       Math.atan2(vx, vz), Math.atan2(vy, ground), clamp(Math.atan(sideways / GRAVITY), -0.9, 0.9), gull.seed,
       (t * TAU * (2.4 + 0.5 * gull.seed) + gull.phase) % TAU, effort, 0, 0,
     ], offset);

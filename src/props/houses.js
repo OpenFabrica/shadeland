@@ -108,7 +108,9 @@ void main() {
   float damp = smoothstep(.55, .05, vWorld.y - uWave.x + brush.x * .5) * step(vHigh, 0.);
   c = mix(c, c * vec3(.56, .62, .58), damp);
   c *= mix(1., .82, smoothstep(0., -.6, vHigh));
-  writeSurface(sunTint(c, mix(.62, 1., lit)), n, .05 + .9 * fract(vSeed * 7.31 + vPart * .117), ink * (1. - .3 * uPaint.w));
+  vec3 seen = sunTint(c, mix(.62, 1., lit));
+  if (is(${GLASS})) seen = mix(seen, glowing(mix(vec3(1., .70, .32), vec3(1., .86, .56), smoothstep(-.3, .3, brush.y))), uSky.w * step(.2, fract(vSeed * 13.3)));
+  writeSurface(seen, n, .05 + .9 * fract(vSeed * 7.31 + vPart * .117), ink * (1. - .3 * uPaint.w));
 }`;
 
 const Y = [0, 1, 0];

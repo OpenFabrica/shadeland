@@ -15,6 +15,10 @@ const FIELDS = [
   ['uSun', 4], // xyz direction TO the sun, w shadow map texel size in metres
   ['uSunCol', 4], // rgb light tint in display space, w intensity
   ['uShadeCol', 4], // rgb tint multiplied into shadowed paint, w shadow strength
+  ['uMood', 4],
+  ['uSky', 4],
+  ['uMoon', 4],
+  ['uWeather', 4],
   ['uWind', 4], // xy direction in xz, z strength, w gust phase
   ['uWave', 4], // sea level (m), period (s), run-up height (m), breaker height (m)
   ['uBeat', 4], // x wave periods elapsed: accumulated, so changing the period never jumps the sea
@@ -26,7 +30,7 @@ const FIELDS = [
 
 chunk(
   'frame',
-  `layout(std140) uniform Frame {\n${FIELDS.map(([n, s]) => `  ${s === 16 ? 'mat4' : 'vec4'} ${n};`).join('\n')}\n};\n#define uTime uCamPos.w\n#define PI 3.14159265359\n#define TAU 6.28318530718\n`,
+  `layout(std140) uniform Frame {\n${FIELDS.map(([n, s]) => `  ${s === 16 ? 'mat4' : 'vec4'} ${n};`).join('\n')}\n};\n#define uTime uCamPos.w\n#define PI 3.14159265359\n#define TAU 6.28318530718\nvec3 glowing(vec3 c) { return c / max(uMood.rgb, .08); }\n`,
 );
 
 export class FrameBlock {

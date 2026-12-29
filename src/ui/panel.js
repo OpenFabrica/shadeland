@@ -36,6 +36,7 @@ const ICONS = {
   save: W('M6 6h14v14H6z', '#a5cebb') + L('M4.4 4.6l12-.1 3.2 3.3-.1 11.7-15 .1zM8 4.7l.1 4.5h6.7V4.6M7.8 19.4l.1-5.8h8.3v5.8'),
   download: L('M12 3.6v10.7M7.9 10.5l4.1 4 4.2-4.1M4.2 16.6l.3 3.3h15.2l.2-3.4'),
   open: W('M4 9h17l-2 10H5z', '#f1c98f') + L('M3.5 18.8L3.4 5.7l5.7-.1 1.7 2.3 7.5.1v2.7M3.5 18.8l3-8.2h15l-3 8.2z'),
+  liveSky: W('M7.6 12.6c-.4-3 1.6-5 4.3-5 2.6 0 4.5 1.8 4.4 4.6-.1 2.6-2 4.4-4.4 4.4-2.5 0-4-1.6-4.3-4z', '#f1c98f') + L('M7.9 12.1c.1-2.5 1.9-4.2 4.2-4.1 2.4.1 4.1 1.8 4 4.2-.1 2.3-1.9 4-4.2 3.9-2.3-.1-4.1-1.7-4-4z') + L('M12 2.8v2.1M12.1 19.2v2.1M2.9 12.1H5M19.1 12h2.1M5.5 5.6l1.5 1.5M17 17l1.5 1.4M18.5 5.5L17 7M7 17l-1.5 1.5'),
   sound: W('M4 9.6l4.2-.3 4.6-4.4.4 14.6-4.9-4.2-4.4-.2z', '#a5cebb') + L('M3.2 9.3l4.5-.1 4.7-4.2-.1 14.3-4.7-4.4-4.3-.1z') + L('M15.4 9.3c1.3 1.6 1.3 3.8 0 5.5M18 6.9c2.6 3 2.6 7.3 0 10.4'),
   muted: W('M4 9.6l4.2-.3 4.6-4.4.4 14.6-4.9-4.2-4.4-.2z', '#a5cebb') + L('M3.2 9.3l4.5-.1 4.7-4.2-.1 14.3-4.7-4.4-4.3-.1z') + L('M15.6 9.6c1.6 1.6 3.2 3.2 5 4.9M20.5 9.5c-1.7 1.6-3.2 3.3-4.8 5'),
   hide: L('M3 11c2.5 3.2 5.5 4.8 9 4.8s6.5-1.6 9-4.8M6.2 14.2l-1.7 2.5M12 15.9v3M17.8 14.2l1.7 2.5'),
@@ -250,7 +251,7 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
   const sliders = {};
   const slidersOf = (group) => Object.entries(SCHEMA).filter(([, s]) => s.group === group).map(([key, s]) => {
     const digits = s.step >= 1 ? 0 : s.step >= 0.1 ? 1 : 2;
-    sliders[key] = slider({ ...s, label: () => strings.params[key], value: params[key], reset: s.value, hint: () => strings.panel.doubleClickResets, format: (v) => v.toFixed(digits), oninput: (v) => params.set(key, v) });
+    sliders[key] = slider({ ...s, label: () => strings.params[key], value: params[key], reset: s.value, hint: () => strings.panel.doubleClickResets, format: (v) => v.toFixed(digits), oninput: (v) => { ctx.liveSky.release(key); params.set(key, v); } });
     return sliders[key].node;
   });
   // The World sliders sit with the island actions; every other group folds.
@@ -350,11 +351,24 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
     if (saveName.value === suggestedName && !slots().has(suggestedName)) suggestName();
   });
 
+  const followSky = chip(() => strings.panel.followSky, () => ctx.liveSky.toggle(), 'liveSky', () => strings.panel.followSkyNote);
+  const skyReport = el('span', { class: 'hint', role: 'status' });
+  const weatherSource = el('a', { class: 'hint', href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener' }, 'Open-Meteo');
+  function describeSky() {
+    const state = ctx.liveSky.state();
+    followSky.setAttribute('aria-pressed', state.kind !== 'off');
+    skyReport.textContent = state.kind === 'live' ? strings.liveSky.live(strings.weather[state.report.name], state.report.celsius) : strings.liveSky[state.kind];
+    weatherSource.hidden = state.kind !== 'live';
+  }
+  localize(describeSky);
+  ctx.liveSky.onChange(describeSky);
+
   const languageChips = Object.entries(LANGUAGE_NAMES).map(([code, name]) =>
     el('button', { type: 'button', class: 'chip', lang: code, 'aria-pressed': () => String(code === language), onclick: () => chooseLanguage(code) }, name));
 
   body.append(
     el('div', { class: 'views', role: 'group', 'aria-label': () => strings.panel.viewsGroup }, ...VIEW_NAMES.map((view) => chip(() => strings.views[view], () => actions.view(view)))),
+    el('div', { class: 'live-sky' }, followSky, skyReport, weatherSource),
     ...groups,
     el('div', { class: 'row reset' }, chip(() => strings.panel.resetSliders, resetSliders, 'reset')),
     el('div', { class: 'world', role: 'group', 'aria-label': () => strings.panel.islandGroup },

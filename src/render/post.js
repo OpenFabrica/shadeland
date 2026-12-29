@@ -407,6 +407,24 @@ vec3 evened(vec3 c) {
   return mix(c, mix(near, (near + (e + f) * .5) * .5, whole.x * whole.y), border);
 }
 
+vec3 fogged(vec3 c, float depth) {
+  float density = .03 * uWeather.z + .003 * uWeather.x + .007 * uWeather.y;
+  if (density <= 0.) return c;
+  const float TOP = 26.;
+  vec3 ray = normalize(worldFromDepth(vUv, .5) - uCamPos.xyz);
+  float reach = depth < 1. ? distance(worldFromDepth(vUv, depth), uCamPos.xyz) : 4000.;
+  if (ray.y < -1e-5) reach = min(reach, (uWave.x - uCamPos.y) / ray.y);
+  float climb = ray.y * reach, lowest = min(uCamPos.y, uCamPos.y + climb);
+  float inside = reach * clamp((TOP - lowest) / max(abs(climb), 1e-3), 0., 1.);
+  return mix(c, vec3(.80, .85, .87), 1. - exp(-inside * density));
+}
+
+vec3 moody(vec3 c) {
+  float grey = dot(c, vec3(.3, .59, .11));
+  c = mix(c, vec3(grey), uMood.w * smoothstep(1.7, 1.05, max(c.r, max(c.g, c.b)))) * uMood.rgb;
+  return c * mix(1., .72 + .5 * min(grey, 1.), uSky.w);
+}
+
 void main() {
   vec3 c = texture(uCompTex, vUv).rgb;
   vec4 scene = texelFetch(uSceneTex, ivec2(gl_FragCoord.xy), 0);
@@ -427,6 +445,7 @@ void main() {
     line *= 1. - smoothstep(.62, .85, min(c.r, min(c.g, c.b)));
     c = inkOver(c, stroke(vUv + wobble(scale), scale * uScreen.zw).rgb, line);
   }
+  c = moody(fogged(c, texelFetch(uDepthTex, ivec2(gl_FragCoord.xy), 0).r));
   // The sheet is fixed to the screen and keeps its size relative to the picture.
   vec2 p = gl_FragCoord.xy / scale;
   vec2 paper = texture(uPaperTex, p / ${PAPER}.).rg * 2. - 1.;

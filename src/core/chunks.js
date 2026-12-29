@@ -131,19 +131,20 @@ const vec2 SHADOW_TAPS[8] = vec2[8](vec2(-.33, -.12), vec2(.21, -.38), vec2(.42,
 // One comparison with the shadow map; \`at\`: map coordinates and depth. Always use this, never textureLod: for Direct3D that
 // is translated into an instruction that vertex shaders do not have, which takes the whole graphics context down.
 float shadowTap(vec3 at) { return textureGrad(uShadowTex, at, vec2(0.), vec2(0.)); }
+float overcast(float sunlit) { return mix(sunlit, .78, uMoon.w * .9); }
 // 1 = sunlit. Edges wobble with the brush texture so shadows look painted, not filtered. Every level of detail is explicit,
 // so it may be called from any branch.
 float sunShadow(vec3 wp, vec3 n) {
   vec3 q = wp + n * uSun.w * 1.6;
   vec4 c = uShadowMat * vec4(q, 1.);
-  if (any(greaterThan(abs(c.xy - .5), vec2(.495))) || c.z > 1.) return 1.;
+  if (any(greaterThan(abs(c.xy - .5), vec2(.495))) || c.z > 1.) return overcast(1.);
   float px = 2. * distance(wp, uCamPos.xyz) * uCamFwd.w * uScreen.w;
   vec2 wob = (textureLod(uDabTex, (wp.xz + wp.y * .37) / 3.1, log2(max(px * 330., 1.))).rg - .5) * uSun.w * 3.;
   c.xy += (uShadowMat * vec4(wob.x, 0., wob.y, 0.)).xy;
   vec2 texel = 1. / vec2(textureSize(uShadowTex, 0));
   float s = 0.;
   for (int i = 0; i < 8; i++) s += shadowTap(vec3(c.xy + SHADOW_TAPS[i] * texel * 1.8, c.z - .0004));
-  return smoothstep(.12, .88, s / 8.);
+  return overcast(smoothstep(.12, .88, s / 8.));
 }
 `);
 
