@@ -11,6 +11,7 @@ import beach from './props/beach.js';
 import fish from './props/fish.js';
 import grass from './props/grass.js';
 import gulls from './props/gulls.js';
+import houses from './props/houses.js';
 import palms from './props/palms.js';
 import rocks from './props/rocks.js';
 import trees from './props/trees.js';
@@ -30,9 +31,9 @@ import scatter from './world/scatter.js';
 import { SEABED, SIZE, RES, Terrain } from './world/terrain.js';
 
 // Effects the island can do without, should they crash the graphics driver.
-const OPTIONAL = new Set(['ripples', 'rocks', 'palms', 'trees', 'grass', 'beach', 'fish', 'gulls', 'sky', 'spray']);
+const OPTIONAL = new Set(['ripples', 'rocks', 'palms', 'trees', 'grass', 'houses', 'beach', 'fish', 'gulls', 'sky', 'spray']);
 // Creation order, and the order in which hooks run within a frame.
-const MODULES = { scatter, history, shore, swash, foam, caustics, ripples, terrain: surface, rocks, palms, trees, grass, beach, fish, gulls, sky, water, spray, post, editor };
+const MODULES = { scatter, history, shore, swash, foam, caustics, ripples, terrain: surface, rocks, palms, trees, grass, houses, beach, fish, gulls, sky, water, spray, post, editor };
 const SHADOW_RES = 2048;
 
 const query = Object.fromEntries(new URLSearchParams(location.search));

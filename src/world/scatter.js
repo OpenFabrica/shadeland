@@ -4,8 +4,9 @@ import { HERO, heroRocks } from './hero.js';
 import { blur, REEFS } from './island.js';
 
 // What can be placed on the island. Prop modules draw from these lists; the editor changes them.
-export const TYPES = ['rock', 'stack', 'slab', 'palm', 'tree', 'bush', 'plant', 'shell', 'pebble', 'driftwood'];
+export const TYPES = ['rock', 'stack', 'slab', 'palm', 'tree', 'bush', 'plant', 'shell', 'pebble', 'driftwood', 'house'];
 const PLANTS = new Set(['palm', 'tree', 'bush', 'plant']);
+export const HOUSE_FOOT = 0.71;
 
 // Seed 1. Sea stacks: [x, z, height]; those over 6 m carry a green cap.
 const STACKS = [[-94, 49, 11], [-88, 59, 5.6], [-97, 35, 4.4], [-60, 76, 3.8], [-78, -47, 5.8], [68, -55, 5.2]];
@@ -435,7 +436,8 @@ class Scatter {
   *colonise(rect, wasLand) {
     const { terrain, params: { wild, tide } } = this.ctx, { items } = this;
     if (!wild) return 0;
-    const raised = (x, z) => x > rect.x0 && x < rect.x1 && z > rect.z0 && z < rect.z1 && !wasLand(x, z);
+    const isBuilt = (x, z) => items.house.some((h) => Math.hypot(h.x - x, h.z - z) < h.scale * HOUSE_FOOT);
+    const raised = (x, z) => x > rect.x0 && x < rect.x1 && z > rect.z0 && z < rect.z1 && !wasLand(x, z) && !isBuilt(x, z);
     const fresh = (x, z) => raised(x, z) && terrain.heightAt(x, z) > Math.max(1, tide + WET);
     let area = 0;
     for (let x = rect.x0 + 0.5, n = 1; x < rect.x1; x++, n++) {

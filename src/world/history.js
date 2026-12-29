@@ -5,7 +5,7 @@ import { CELL } from './cliffs.js';
 import { TYPES } from './scatter.js';
 import { PEAK } from './terrain.js';
 
-const VERSION = 3; // of saved islands
+const VERSION = 4; // of saved islands
 const LIMIT = 40;
 const ORIGIN = 16, STEPS = 1024; // stored height = (metres + ORIGIN) * STEPS, the grid Terrain.settle() rounds to
 const LAND = 1; // metres above sea level where plants may take hold
@@ -304,7 +304,8 @@ export default async function create(ctx) {
         if (!Number.isFinite(values[key])) throw new Error(`bad ${key}`);
         wanted[key] = clamp(values[key], SCHEMA[key].min, SCHEMA[key].max);
       }
-      const items = data.version < 3 ? upgrade(data.items, size) : data.items;
+      const placed = data.version < 3 ? upgrade(data.items, size) : data.items;
+      const items = data.version < 4 ? { ...placed, house: { keys: [], rows: [] } } : placed;
       checkItems(items, size);
       const heights = unpack(data.heights, new Int32Array(res * res), res, (PEAK + ORIGIN) * STEPS);
       const channels = paint.map((text) => unpack(text, new Uint8Array(paintRes * paintRes), paintRes, 255));

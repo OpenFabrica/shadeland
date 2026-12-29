@@ -3,6 +3,8 @@ import { drawFullscreen, FULLSCREEN_VS, Mesh, setState, Target } from '../core/g
 import { landmarkViews } from '../core/landmarks.js';
 import { onLanguageChange, strings } from '../core/locale.js';
 import { add, clamp, dot, lerp, rad, scale, smoothstep, sub, TAU } from '../core/math.js';
+import { groundUnderHouse, houseFloor, HOUSE_STYLES } from '../props/houses.js';
+import { HOUSE_FOOT } from '../world/scatter.js';
 import { createPanel } from './panel.js';
 
 const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
@@ -31,6 +33,7 @@ const TOOLS = {
   bush: { group: 'place', key: '9', options: SCATTER, scale: [0.8, 3.2], foot: 0.5, dry: true, body: [0.7, 1] },
   plant: { group: 'place', key: '9', options: SCATTER, scale: [0.6, 1.5], foot: 0.4, dry: true, body: [0.8, 1.1] },
   shell: { group: 'place', key: '9', options: SCATTER, scale: [0.12, 0.34], foot: 0.7 },
+  house: { group: 'place', key: '9', options: SCATTER, scale: [3.2, 9], foot: HOUSE_FOOT, isBuilding: true, body: [0.75, 1.05] },
   erase: { group: 'place', key: '0', options: ['size'], glyph: [-6, -6, 6, 6, -6, 6, 6, -6] },
 };
 const NUMBER_KEYS = ['erase', 'raise', 'lower', 'push', 'smooth', 'flatten', 'cliff', 'noise', 'paint', 'place'];
@@ -48,6 +51,9 @@ const RINGS = 44;
 const NEAR = 0.8, FAR = 420; // m between the eye and what it looks at
 const CLOSE = 2.5; // m at which a double-click looks at a spot
 const BORDER = 140; // m from the centre that the view may travel
+const CLEARED_BY_HOUSES = ['palm', 'tree', 'bush', 'plant', 'shell', 'pebble', 'driftwood'];
+const STEEPEST_SITE = 0.55;
+const DEEPEST_SITE = 3;
 const CLIMB = 0.27; // m above the tide that ordinary waves reach
 
 const RING_VS = /* glsl */ `
@@ -572,18 +578,25 @@ export default async function create(ctx) {
     const above = terrain.heightAt(x, z) - params.tide, climb = Math.hypot(x - sight.x, z - sight.z) < 12 ? sight.climb : CLIMB;
     return above < 0 ? strings.brush.needsDryLand : above < Math.max(climb, 0.15) ? strings.brush.tooCloseToWaves : '';
   }
+  function unbuildable(x, z, scale) {
+    const { high, low } = groundUnderHouse(terrain, x, z, scale);
+    return low < params.tide - DEEPEST_SITE ? strings.brush.tooDeep : high - low > STEEPEST_SITE * scale ? strings.brush.tooSteep : '';
+  }
+  const obstacle = (x, z, scale) => (TOOLS[tool].isBuilding ? unbuildable(x, z, scale) : wet(x, z));
   /**
    * Largest size up to `scale` that has room on a spot; not positive when a neighbour covers it, or would bury it. Distances are in summed
    * foot radii, `same` to items of its own kind and `other` to the rest. Things much smaller than the item never stand in its way.
    */
   function room(x, z, scale, same, other) {
-    const { foot } = TOOLS[tool], minor = scale * foot * 0.35;
+    const { foot, isBuilding } = TOOLS[tool], minor = scale * foot * 0.35;
     let fit = scale, depth = 0, tomb = '';
     for (const type in SOLID) {
-      const gap = type === tool ? same : other, { dry } = SOLID[type], block = strings.brush.tooCloseTo(solidLabel(type));
+      const { dry } = SOLID[type];
+      if (isBuilding && CLEARED_BY_HOUSES.includes(type)) continue;
+      const hasWalls = isBuilding || SOLID[type].isBuilding, spaced = type === tool ? same : other, gap = hasWalls ? Math.max(spaced, 1) : spaced, block = strings.brush.tooCloseTo(solidLabel(type));
       for (const i of ctx.scatter.items[type]) {
         const theirs = i.scale * SOLID[type].foot;
-        if (i.hidden || theirs < minor) continue;
+        if (i.hidden || (theirs < minor && !hasWalls)) continue;
         const dx = i.x - x, dz = i.z - z, d = dx * dx + dz * dz, reach = (fit * foot + theirs) * gap;
         if (d >= reach * reach && d >= theirs * theirs) continue;
         const away = Math.sqrt(d);
@@ -602,16 +615,24 @@ export default async function create(ctx) {
   function measure() {
     next.fit = 0;
     next.scale = sizeAt(options.size + next.luck); // the slider may have moved
-    if ((next.block = wet(brush.x, brush.z))) return;
+    if ((next.block = obstacle(brush.x, brush.z, next.scale))) return;
     const fit = room(brush.x, brush.z, next.scale, CORE, CORE);
-    if (fit >= TOOLS[tool].scale[0]) next.fit = fit;
-    else if (Math.hypot(brush.x - latest.x, brush.z - latest.z) < latest.reach) next.block = '';
+    if (fit >= TOOLS[tool].scale[0]) {
+      next.block = obstacle(brush.x, brush.z, fit);
+      next.fit = next.block ? 0 : fit;
+    } else if (Math.hypot(brush.x - latest.x, brush.z - latest.z) < latest.reach) next.block = '';
   }
   function drop(x, z, scale) {
-    const foot = scale * TOOLS[tool].foot;
+    const { foot: share, isBuilding } = TOOLS[tool], foot = scale * share;
     latest.x = x; latest.z = z; latest.reach = foot;
-    ctx.scatter.erase(x, z, foot * CORE); // clears the pebbles it lands on
-    ctx.scatter.place(tool, x, z, { scale, yaw: next.yaw });
+    if (isBuilding) {
+      ctx.scatter.erase(x, z, foot, CLEARED_BY_HOUSES);
+      terrain.brush({ tool: 'clear', x, z, radius: foot * 1.5, strength: 1, dt: 1 });
+      ctx.scatter.place(tool, x, z, { scale, yaw: Math.atan2(camera.eye[0] - x, camera.eye[2] - z), variant: Math.floor(Math.random() * HOUSE_STYLES) });
+    } else {
+      ctx.scatter.erase(x, z, foot * CORE); // clears the pebbles it lands on
+      ctx.scatter.place(tool, x, z, { scale, yaw: next.yaw });
+    }
     splash(x, z, clamp(scale * 0.5, 0.2, 4), clamp(scale * 0.05, 0.02, 0.2));
     rollNext();
   }
@@ -624,7 +645,7 @@ export default async function create(ctx) {
       for (let i = 0; i < 4; i++) {
         const a = Math.random() * TAU, q = Math.sqrt(Math.random()) * radius();
         const x = brush.x + Math.cos(a) * q, z = brush.z + Math.sin(a) * q;
-        if (Math.max(Math.abs(x), Math.abs(z)) < EDGE && !wet(x, z) && room(x, z, next.scale, spacing(), 1) === next.scale) drop(x, z, next.scale);
+        if (Math.max(Math.abs(x), Math.abs(z)) < EDGE && !obstacle(x, z, next.scale) && room(x, z, next.scale, spacing(), 1) === next.scale) drop(x, z, next.scale);
       }
     } else return;
     stroke.px = brush.x;
@@ -642,8 +663,9 @@ export default async function create(ctx) {
       const { body } = TOOLS[type];
       if (!body) continue;
       for (const i of ctx.scatter.items[type]) {
-        const near = Math.hypot(i.x - thing[0], i.z - thing[2]) / (body[0] * i.scale), up = thing[1] - terrain.heightAt(i.x, i.z);
-        if (near >= closest || i.hidden || up < 0 || up > body[1] * i.scale) continue;
+        const near = Math.hypot(i.x - thing[0], i.z - thing[2]) / (body[0] * i.scale), ground = terrain.heightAt(i.x, i.z);
+        const top = (TOOLS[type].isBuilding ? houseFloor(ctx, i) : ground) + body[1] * i.scale;
+        if (near >= closest || i.hidden || thing[1] < ground || thing[1] > top) continue;
         closest = near;
         found = { type, x: i.x, z: i.z };
       }
