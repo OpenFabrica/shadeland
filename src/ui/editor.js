@@ -768,11 +768,11 @@ export default async function create(ctx) {
     save() { endStroke(); return ctx.world.save(); },
     view(name) { stand(name); },
     /** Leaves the brush out of the next frame and takes that one. */
-    picture(done) {
+    picture(take) {
       overlay = false;
       ctx.afterFrame = () => {
         overlay = true;
-        canvas.toBlob(done, 'image/png');
+        take(canvas);
       };
     },
   };

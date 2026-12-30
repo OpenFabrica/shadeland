@@ -12,6 +12,7 @@ A hand-painted tropical island that you can reshape while you look at it. The la
 - **Your own sky:** the sun stands where it stands for you now, and clouds, wind, rain, snow and fog follow your local weather. After dark there are stars, a moon and lit windows. The page asks for your location, rounds it to about 11 km and sends it to [Open-Meteo](https://open-meteo.com/) for the weather. The rounded place stays in your browser for the next visit. Without it, the sun follows your clock. Move a light or weather slider to take over.
 - **Listen:** the surf is synthesised from the same waves you see, so it breaks, runs up and drains with them, and grows as you come closer. It starts with your first click; press M to mute it.
 - **Keep it:** undo and redo, save in the browser, download as a file, or grow a new island from a seed.
+- **Share it:** one click copies the picture and a short text with a link to an island from the same seed, ready to paste into a post on X. Another one films the tab, menu included, with the sound of the surf. It goes from view to view until you take over, and downloads an MP4.
 - **Read it in your language:** English or Simplified Chinese. The page follows the browser, and you can switch at the bottom of the panel.
 
 Shadeland is made for desktop browsers with WebGL 2.

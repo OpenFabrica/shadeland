@@ -75,7 +75,7 @@ function hearCoast(coast, { camera, params, beat }) {
   return power;
 }
 
-function createMixer(audio) {
+function createMixer(audio, outputs) {
   const random = rng(5), noise = audio.createBuffer(2, NOISE_SECONDS * audio.sampleRate, audio.sampleRate);
   for (const channel of [0, 1]) noise.getChannelData(channel).forEach((_, i, samples) => (samples[i] = random() * 2 - 1));
   const source = new AudioBufferSourceNode(audio, { buffer: noise, loop: true });
@@ -88,7 +88,7 @@ function createMixer(audio) {
       return volume.gain;
     });
     source.connect(low).connect(high).connect(split);
-    merge.connect(audio.destination);
+    for (const output of outputs) merge.connect(output);
     return [layer, { ears, treble: high.frequency }];
   }));
   source.start();
@@ -108,12 +108,13 @@ function playSurf(channels, power, now) {
 
 export default async function create(ctx) {
   const { terrain, params } = ctx;
-  let isMuted = store.get(MUTED, false), audio = null, channels = null, coast = [], isStale = true;
+  let isMuted = store.get(MUTED, false), audio = null, channels = null, recordable = null, coast = [], isStale = true;
 
   function wake() {
     if (isMuted) return;
     audio ??= new AudioContext();
-    channels ??= createMixer(audio);
+    recordable ??= new MediaStreamAudioDestinationNode(audio);
+    channels ??= createMixer(audio, [audio.destination, recordable]);
     if (audio.state !== 'running') audio.resume();
   }
   for (const gesture of ['pointerdown', 'pointerup', 'keydown']) addEventListener(gesture, wake, true);
@@ -122,6 +123,7 @@ export default async function create(ctx) {
 
   ctx.surfSound = {
     isMuted: () => isMuted,
+    tracks: () => (isMuted || !recordable ? [] : recordable.stream.getAudioTracks()),
     toggle() {
       isMuted = !isMuted;
       store.set(MUTED, isMuted);

@@ -2,6 +2,8 @@ import { chooseLanguage, language, LANGUAGE_NAMES, onLanguageChange, strings } f
 import { SCHEMA } from '../core/params.js';
 import { clamp, hash2, noise2 } from '../core/math.js';
 import { store } from '../core/store.js';
+import { findVideoFormat, recordTab } from './record-video.js';
+import { copyPost, copyText, writePost } from './share-to-x.js';
 
 // Icons are pen lines over a loose colour wash that deliberately misses the outline a little.
 const W = (d, fill) => `<path class="wash"${fill ? ` style="fill:${fill}"` : ''} d="${d}"/>`;
@@ -32,6 +34,8 @@ const ICONS = {
   undo: L('M8.6 4.8L4 9.2l4.7 4.3M4.3 9.2c5.2-.4 9.2-.2 12 1.7 3.4 2.4 3 7.3-1 8.9'),
   redo: L('M15.4 4.8L20 9.2l-4.7 4.3M19.7 9.2c-5.2-.4-9.2-.2-12 1.7-3.4 2.4-3 7.3 1 8.9'),
   photo: W('M4.5 9h16v11h-16z', '#a5cebb') + L('M3.3 8.3l4.4-.2 1.5-2.7h5.7l1.6 2.7 4.2.2-.1 10.5-17.2.1zM12.1 10.3c2 0 3.3 1.4 3.3 3.2 0 1.8-1.4 3.1-3.3 3.1-2 0-3.3-1.3-3.3-3.1 0-1.9 1.4-3.2 3.3-3.2z'),
+  video: W('M4 8.4h12.6v9.8H4z', '#a5cebb') + L('M3 7.3l12.4-.2.2 9.9-12.5.2zM15.6 10.6l5-2.8.1 8.7-5.1-2.7'),
+  shareToX: L('M4.4 4.6l4.3-.2 11 15.1-4.4.2zM18.9 4.2c-2.1 2.3-4.2 4.5-6.2 6.9M10.7 13.2c-2 2.2-3.9 4.3-5.8 6.6'),
   dice: W('M6 7l13-1 1 13-13 1z', '#f1c98f') + L('M4.5 5.3l14.3-.8.8 14.3-14.3.8zM8.7 8.9h.01M15.3 8.5h.01M12 12.1h.01M9 15.5h.01M15.5 15.2h.01'),
   save: W('M6 6h14v14H6z', '#a5cebb') + L('M4.4 4.6l12-.1 3.2 3.3-.1 11.7-15 .1zM8 4.7l.1 4.5h6.7V4.6M7.8 19.4l.1-5.8h8.3v5.8'),
   download: L('M12 3.6v10.7M7.9 10.5l4.1 4 4.2-4.1M4.2 16.6l.3 3.3h15.2l.2-3.4'),
@@ -46,6 +50,7 @@ const ICONS = {
 };
 const TOOL_GROUPS = ['sculpt', 'paint', 'place'];
 const VIEW_NAMES = ['hero', 'island', 'beach', 'cliffs', 'low', 'top'];
+const SECONDS_PER_VIEW = 4, STEERED_SECONDS = 60;
 const SLOTS = 'shadeland.saves', HELP = 'shadeland.help', OPEN = 'shadeland.panel';
 
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -282,6 +287,59 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
   });
   const saveName = el('input', { type: 'text', maxlength: 32, 'aria-label': () => strings.panel.saveNameLabel, onkeydown: (e) => e.key === 'Enter' && save() });
   const saves = el('ul', { class: 'saves', 'aria-label': () => strings.panel.savedIslands });
+  const post = () => writePost({ text: strings.share.text, seed: ctx.terrain.seed, wild: params.wild });
+  async function sharePicture() {
+    try {
+      await copyPost(post(), actions.picture);
+      toast(strings.share.copied);
+    } catch {
+      toast(strings.share.notCopied);
+    }
+  }
+  const viewChips = Object.fromEntries(VIEW_NAMES.map((view) => [view, chip(() => strings.views[view], () => actions.view(view))]));
+  let filming = { kind: 'idle' };
+  const isFilming = () => filming.kind === 'touring' || filming.kind === 'steered';
+  const viewOnTour = () => filming.kind === 'touring' && VIEW_NAMES[VIEW_NAMES.length - Math.ceil(filming.secondsLeft / SECONDS_PER_VIEW)];
+  const describeFilming = () => (isFilming() ? strings.share.stopVideo(filming.secondsLeft) : strings.panel.shareVideo);
+  function setFilming(next) {
+    const lastView = viewOnTour();
+    filming = next;
+    const view = viewOnTour();
+    if (view && view !== lastView) actions.view(view);
+    for (const name of VIEW_NAMES) viewChips[name].setAttribute('aria-pressed', name === view);
+    videoChip.querySelector('span').textContent = describeFilming();
+    videoChip.setAttribute('aria-pressed', isFilming());
+  }
+  function countDown() {
+    if (filming.secondsLeft > 1) setFilming({ ...filming, secondsLeft: filming.secondsLeft - 1 });
+    else filming.stop();
+  }
+  function takeOver({ target }) {
+    if (filming.kind === 'touring' && !videoChip.contains(target)) setFilming({ ...filming, kind: 'steered', secondsLeft: STEERED_SECONDS });
+  }
+  for (const input of ['pointerdown', 'wheel', 'keydown']) addEventListener(input, takeOver, { capture: true, passive: true });
+  async function shareVideo() {
+    if (isFilming()) return filming.stop();
+    if (filming.kind === 'choosing') return;
+    const format = findVideoFormat();
+    if (!format) return toast(strings.share.noVideo);
+    setFilming({ kind: 'choosing' });
+    let clock = 0;
+    try {
+      const isTextCopied = await copyText(post());
+      const { stop, finished } = await recordTab({ format, soundTracks: ctx.surfSound.tracks() });
+      setFilming({ kind: 'touring', secondsLeft: VIEW_NAMES.length * SECONDS_PER_VIEW, stop });
+      clock = setInterval(countDown, 1000);
+      download(await finished, `${fileName(saveName.value)}.mp4`);
+      toast(isTextCopied ? strings.share.videoSaved : strings.share.videoSavedWithoutText);
+    } catch (error) {
+      toast(error?.name === 'NotAllowedError' ? strings.share.videoRefused : strings.share.videoFailed);
+    } finally {
+      clearInterval(clock);
+      setFilming({ kind: 'idle' });
+    }
+  }
+  const videoChip = chip(describeFilming, shareVideo, 'video', () => strings.panel.shareVideoNote);
   const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => { const f = file.files[0]; file.value = ''; if (f) open(async () => JSON.parse(await f.text()), strings.toast.opened(f.name)); } });
 
   /** Growing blocks the page for a moment, so the message has to reach the screen first. */
@@ -367,7 +425,7 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
     el('button', { type: 'button', class: 'chip', lang: code, 'aria-pressed': () => String(code === language), onclick: () => chooseLanguage(code) }, name));
 
   body.append(
-    el('div', { class: 'views', role: 'group', 'aria-label': () => strings.panel.viewsGroup }, ...VIEW_NAMES.map((view) => chip(() => strings.views[view], () => actions.view(view)))),
+    el('div', { class: 'views', role: 'group', 'aria-label': () => strings.panel.viewsGroup }, ...Object.values(viewChips)),
     el('div', { class: 'live-sky' }, followSky, skyReport, weatherSource),
     ...groups,
     el('div', { class: 'row reset' }, chip(() => strings.panel.resetSliders, resetSliders, 'reset')),
@@ -378,7 +436,8 @@ export function createPanel(host, ctx, { tools, controls, options, actions }) {
       el('div', { class: 'row' }, saveName, chip(() => strings.panel.save, save, 'save')),
       saves,
       el('div', { class: 'row' }, chip(() => strings.panel.download, () => download(new Blob([JSON.stringify(actions.save())], { type: 'application/json' }), `${fileName(saveName.value)}.json`), 'download'), chip(() => strings.panel.openFile, () => file.click(), 'open'), file),
-      el('div', { class: 'row' }, chip(() => strings.panel.savePicture, () => actions.picture((blob) => { download(blob, `${fileName(saveName.value)}.png`); toast(strings.toast.pictureSaved); }), 'photo')),
+      el('div', { class: 'row' }, chip(() => strings.panel.savePicture, () => actions.picture((canvas) => canvas.toBlob((blob) => { download(blob, `${fileName(saveName.value)}.png`); toast(strings.toast.pictureSaved); }, 'image/png')), 'photo')),
+      el('div', { class: 'row' }, chip(() => strings.panel.sharePicture, sharePicture, 'shareToX', () => strings.panel.sharePictureNote), videoChip),
     ),
     el('div', { class: 'row languages', role: 'group', 'aria-label': () => strings.panel.languageGroup }, ...languageChips),
   );
