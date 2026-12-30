@@ -5,7 +5,9 @@ import { store } from '../core/store.js';
 
 const FOLLOWING = 'shadeland.live-sky';
 const SERVICE = 'https://api.open-meteo.com/v1/forecast';
-const REFRESH = 15 * 60e3, RETRY = 60e3, PATIENCE = 10e3;
+const LAST_PLACE = 'shadeland.last-place';
+const REFRESH = 15 * 60e3, REPORT_LIFE = 60 * 60e3, PATIENCE = 10e3;
+const RETRY_DELAYS = [3e3, 10e3, 30e3, 60e3];
 const COORDINATE_STEPS_PER_DEGREE = 10;
 const TROPICS = 20;
 const EASING = 1.2;
@@ -25,6 +27,18 @@ const WEATHER_BY_CODE = [
   { codes: [95, 96, 99], name: 'thunderstorm', rain: 1 },
 ];
 
+function locate() {
+  const coarse = (degrees) => Math.round(degrees * COORDINATE_STEPS_PER_DEGREE) / COORDINATE_STEPS_PER_DEGREE;
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve({ kind: 'denied' });
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => resolve({ kind: 'located', latitude: coarse(coords.latitude), longitude: coarse(coords.longitude) }),
+      (error) => resolve({ kind: error.code === error.PERMISSION_DENIED ? 'denied' : 'unavailable' }),
+      { maximumAge: 60 * 60e3, timeout: PATIENCE },
+    );
+  });
+}
+
 async function fetchWeather({ latitude, longitude }) {
   const query = new URLSearchParams({ latitude, longitude, current: 'temperature_2m,weather_code,cloud_cover,wind_speed_10m' });
   const response = await fetch(`${SERVICE}?${query}`, { signal: AbortSignal.timeout(PATIENCE), referrerPolicy: 'no-referrer' });
@@ -39,41 +53,53 @@ async function fetchWeather({ latitude, longitude }) {
 export default async function create(ctx) {
   const { params } = ctx, listeners = new Set();
   const isSetByAddress = [...new URLSearchParams(location.search).keys()].some((key) => ['Light', 'Weather'].includes(SCHEMA[key]?.group));
-  const guessedPlace = { latitude: TROPICS, longitude: -new Date().getTimezoneOffset() / 4 };
+  const guessedPlace = { kind: 'guessed', latitude: TROPICS, longitude: -new Date().getTimezoneOffset() / 4 };
   const current = {};
-  let state = { kind: 'off' }, place = guessedPlace, weather = {}, attempt = 0;
+  let state = { kind: 'off' }, place = guessedPlace, weather = {}, attempt = 0, failures = 0;
 
   function change(next) {
     state = next;
     listeners.forEach((listener) => listener());
   }
-  async function refreshWeather() {
+  function retryTime() {
+    return Date.now() + RETRY_DELAYS[Math.min(failures++, RETRY_DELAYS.length - 1)];
+  }
+  async function refresh() {
     const mine = ++attempt;
+    if (place.kind !== 'located') {
+      const answer = await locate();
+      if (mine !== attempt) return;
+      if (answer.kind === 'denied') {
+        store.set(LAST_PLACE, null);
+        place = guessedPlace;
+        weather = {};
+        return change({ kind: 'denied' });
+      }
+      const lastPlace = store.get(LAST_PLACE, null);
+      if (answer.kind === 'located') {
+        place = answer;
+        store.set(LAST_PLACE, { latitude: place.latitude, longitude: place.longitude });
+      } else if (lastPlace) place = { kind: 'remembered', ...lastPlace };
+      else return change({ kind: 'unavailable', refreshAt: retryTime() });
+      if (state.kind === 'locating' || state.kind === 'unavailable') change({ kind: 'askingWeather' });
+    }
     try {
       const report = await fetchWeather(place);
       if (mine !== attempt) return;
+      failures = 0;
       weather = report.settings;
-      change({ kind: 'live', report, refreshAt: Date.now() + REFRESH });
+      change({ kind: 'live', report, expiresAt: Date.now() + REPORT_LIFE, refreshAt: Date.now() + REFRESH });
     } catch {
-      if (mine === attempt) change({ kind: 'noWeather', refreshAt: Date.now() + RETRY });
+      if (mine !== attempt) return;
+      const isReportFresh = state.kind === 'live' && Date.now() < state.expiresAt;
+      change({ ...(isReportFresh ? state : { kind: 'noWeather' }), refreshAt: retryTime() });
     }
   }
   function follow() {
-    const mine = ++attempt;
+    failures = 0;
     for (const key in SCHEMA) current[key] = params[key];
     change({ kind: 'locating' });
-    if (!navigator.geolocation) return change({ kind: 'sunOnly' });
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        if (mine !== attempt) return;
-        const coarse = (degrees) => Math.round(degrees * COORDINATE_STEPS_PER_DEGREE) / COORDINATE_STEPS_PER_DEGREE;
-        place = { latitude: coarse(coords.latitude), longitude: coarse(coords.longitude) };
-        change({ kind: 'askingWeather' });
-        refreshWeather();
-      },
-      () => mine === attempt && change({ kind: 'sunOnly' }),
-      { maximumAge: 60 * 60e3, timeout: 20e3 },
-    );
+    refresh();
   }
   function stop() {
     attempt++;
@@ -114,7 +140,7 @@ export default async function create(ctx) {
       for (const key in goals) approach(key, goals[key], share);
       if (state.refreshAt < Date.now()) {
         state = { ...state, refreshAt: Infinity };
-        refreshWeather();
+        refresh();
       }
     },
   };
